@@ -301,6 +301,11 @@ class SafetyPolicy:
     execute_real: bool = False
     allowed_actions: frozenset[str] = ALLOWED_ACTIONS
     edge_margin_px: int = 0
+    # Pre-inference max frame age (queue staleness) - should be tight for fresh grounding
+    max_pre_inference_frame_age_s: float = 0.5
+    # Post-inference max frame age (verification staleness) - allows for slow remote APIs
+    max_post_inference_frame_age_s: float = 5.0
+    # Legacy field for backward compatibility
     max_frame_age_s: float = 2.0
     max_reground_dist_px: float = 60.0
     min_action_confidence: float = 0.35
@@ -309,6 +314,7 @@ class SafetyPolicy:
     allow_destructive: bool = False
     auto_reground_from_semantic: bool = False
     allow_reground_min_confidence: float = 0.85
+    check_occlusion: bool = False
     destructive_keywords: frozenset[str] = frozenset({
         "delete", "remove", "erase", "wipe", "format", "shutdown", "restart",
         "reboot", "uninstall", "terminate", "kill", "pay", "purchase", "buy",

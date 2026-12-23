@@ -3,7 +3,7 @@
 **Challenge:** Scogo AI Internship Challenge  
 **Deadline:** December 25, 2026, 6:00 PM IST  
 **Report Date:** December 23, 2026  
-**Repository:** `voxframe-ai` (local Git repository, not yet pushed to GitHub)
+**Repository:** `voxframe-ai` (`origin/master` @ `22188a1` + uncommitted local fixes awaiting review)
 
 ---
 
@@ -11,7 +11,7 @@
 
 | Component | Status | Notes |
 |-----------|--------|-------|
-| Four concurrent loops (observe/listen/infer/execute) | ✅ Complete and verified | 40/40 tests pass, live demo works |
+| Four concurrent loops (observe/listen/infer/execute) | ✅ Complete and verified | 52/52 tests pass, live demo works |
 | Capacity-1 LatestFrameMailbox | ✅ Complete and verified | Backpressure stress test: 90% drop rate, p50 age 31ms |
 | Atomic generation_id + CancellationToken | ✅ Complete and verified | Live cancel in 0.156s (sim), 0.172s (real) |
 | Streaming partial ASR + intent parsing | ✅ Complete and verified | Supports Vosk (true partials), Whisper (chunked), text input |
@@ -21,10 +21,10 @@
 | Early exit on action token | ✅ Complete and verified | Cuts sequential p50 0.848s → 0.395s |
 | Exact grounded_frame propagation | ✅ Complete and verified | Prevents stale coordinate execution |
 | Fresh re-capture before execution | ✅ Complete and verified | Generation + bounds + semantic check |
-| Semantic re-grounding (UIA/OCR/template) | ✅ Implemented but not fully verified | Windows UIA works (1.1s/query); pywinauto/OCR not installed |
+| Semantic re-grounding (UIA/OCR/template) | ✅ Implemented but not fully verified | Persistent PowerShell UIA: 1,015ms cold → 110ms warm; pywinauto/OCR not installed |
 | SafeExecutor (dry-run default) | ✅ Complete and verified | Destructive guard, bounds, prompt-injection defense |
 | Multi-action support (click/type/press/hotkey/scroll) | ✅ Complete and verified | All actions parsed and dispatched |
-| OpenAI-compatible streaming VLM adapter | ✅ Complete and verified | OpenAI, Gemini, Anthropic modes; httpx keep-alive pool |
+| OpenAI-compatible + Anthropic Messages VLM adapter | ✅ Complete and verified | OpenAI, Gemini, Anthropic `/v1/messages`, httpx keep-alive trace, cancellable backoff + circuit breaker |
 | Commit-on-success context delta | ✅ Complete and verified | Prevents delta corruption on failure/cancel |
 | Normalized_1000 coordinate scaling | ✅ Complete and verified | Required for Gemini OpenAI-compat |
 | Privacy-safe synthetic UI benchmarking | ✅ Complete and verified | 5/5 hits, 0.2px mean error on live Gemini |
@@ -85,13 +85,24 @@
 
 ### 4.1 Live Vision Model on Synthetic UI (Gemini 3.5 Flash-Lite)
 
-| Latency Component | Cold | Warm (p50) | Warm (min) | Warm (p95) |
-|-------------------|------|------------|------------|------------|
-| TTFT (time to first token) | 1.797s | 0.938s | 0.844s | 1.797s |
-| **Action token** | **1.797s** | **1.390s** | **1.078s** | **1.735s** |
-| Total stream | 1.797s | 1.453s | 1.094s | 1.797s |
+| Latency Component | Cold | Warm (p50) | Warm (min) | Warm (p95/max) |
+|-------------------|------|------------|------------|----------------|
+| TTFT (baseline `11:35:04Z`, `1024×640` PNG) | 1.797s | 0.938s | 0.844s | 1.797s |
+| **Action token (`11:35:04Z`, `1024×640` PNG)** | **1.797s** | **1.390s** | **1.078s** | **1.735s** |
+| **Action token (`14:29:25Z`, `results_live_probe_v2.json`, unresized PNG)** | 2.094s | **1.547s** (slower) | 1.250s | 4.797s |
+| **Action token (`results_live_probe_v3.json`, `512px` JPEG q75, `max_tokens=256`)** | truncated (4/5) | **4.531s** (worse) | 2.844s | 5.453s |
+| Total stream (baseline `11:35:04Z`) | 1.797s | 1.453s | 1.094s | 1.797s |
 
-**Critical Finding:** Warm action-token p50 = **1.390s** (min 1.078s), **above the 1.0s challenge target**.
+**Critical Finding:** Baseline warm action-token p50 = **1.390s** (min 1.078s), **above the 1.0s challenge target**.
+
+**Measured Optimization Experiment (`results_live_probe_v3.json`, `512px` JPEG q75 + `max_tokens=256`):**
+- `prompt_tokens`: **7,125** vs **7,130** baseline (~0% token reduction on Gemini for synthetic `1024×640`).
+- Accuracy **regressed**: **4/5 hits**, mean error **4.35px** (max **12.2px**) vs **5/5 hits, 0.2px** at native `1024×640` PNG.
+- Run 1 was **truncated mid-JSON** by `max_tokens=256` (`'{"action": "click", "target": {"label'`).
+- Live `httpx` TCP reuse verified via trace hook: **`requests=6`, `connections_created=1`, `connections_reused=4`**.
+- Defaults therefore remain `VOXFRAME_MAX_IMAGE_DIM=0`, `VOXFRAME_JPEG_QUALITY=0`, `VOXFRAME_MAX_TOKENS=0` (opt-in only; Anthropic falls back to `512`).
+
+**Root Cause:** Remote Gemini API latency variance dominates; image downscaling did not reduce Gemini tokens or latency and hurt precision. Sub-1s requires a faster model or local inference (e.g., Ollama).
 
 ### 4.2 Real Screen Capture (Windows, pillow-imagegrab)
 
@@ -142,7 +153,7 @@
 | Live model latency > 1s (1.390s p50 warm) | **High** | Investigate smaller images, focused prompt, structured outputs |
 | Real microphone ASR untested | High | Requires `pip install sounddevice vosk faster-whisper` + models |
 | Physical execution untested | High | Requires `pip install pyautogui` + `--execute` opt-in |
-| Windows UIA via PowerShell slow (~1.1s) | Medium | Install `pywinauto` for in-process COM UIA |
+| Windows UIA via persistent PowerShell host | Low–Medium | Cold 1,015ms; warm **110ms** (reused process); install `pywinauto` for COM UIA |
 | No LLM intent classifier | Medium | Rule-based parser covers challenge verbs |
 | Stateless /chat/completions requires full image resend | Low | `context_delta=False` is safe default (proven) |
 | Early exit may skip usage chunks | Low | Acceptable trade-off for latency |
@@ -153,10 +164,10 @@
 
 | Check | Result |
 |-------|--------|
-| `pytest tests_voxframe` | **40/40 passed** (23s) |
-| `ruff check voxframe tests_voxframe voxframe_demo.py voxframe_benchmark.py` | **Clean** |
+| `pytest tests_voxframe` | **52/52 passed** (~27s) |
+| `ruff check voxframe tests_voxframe voxframe_demo.py voxframe_benchmark.py scripts` | **Clean** |
 | Secret scan (.env, keys, tokens) | **Clean** — `.env` in `.gitignore`, no hardcoded secrets |
-| Git status | 1 modified (`results_voxframe.json`), 1 untracked (`test_ui_app.py`) |
+| Git status | Uncommitted local fixes ready for review (see `git status --short`) |
 
 ---
 
@@ -214,12 +225,12 @@ git push -u origin master
 | Criterion | Status | Evidence |
 |-----------|--------|----------|
 | **Core architecture complete** | ✅ Complete and verified | 4 loops, mailbox, cancellation, gating |
-| **Automated tests pass** | ✅ Complete and verified | 40/40 tests, Ruff clean |
+| **Automated tests pass** | ✅ Complete and verified | 52/52 tests, Ruff clean |
 | **Live AI integration** | ✅ Implemented but not fully verified | Gemini streaming works on synthetic UI |
 | **Real voice-to-action** | ⚠️ Implemented but not fully verified | Text ASR works; mic ASR untested |
 | **Physical desktop execution** | ❌ Not implemented/verified | `pyautogui` missing; dry-run only |
 | **Submission package** | ⚠️ Incomplete | Resume PDF & demo video outstanding |
-| **End-to-end latency < 1s** | ❌ **Not achieved** | Live action-token p50 = 1.390s |
+| **End-to-end latency < 1s** | ❌ **Not achieved** | Baseline 1.390s p50; `results_live_probe_v2.json` 1.547s; 512px JPEG probe v3 4.531s (4/5, truncated) |
 | **Zero stale actions in sim** | ✅ Complete and verified | 0/58 stale in multi-seed |
 | **Repository clean for publication** | ✅ Complete and verified | Quarantined upstream, no secrets |
 
@@ -256,7 +267,7 @@ git push -u origin master
 **VoxFrame AI demonstrates a strong, original engineering foundation** with a correct concurrent architecture, comprehensive test coverage, and verified safety guardrails. The simulated benchmarks show **72% latency reduction** and **zero stale actions** under race conditions.
 
 **However, the submission is not yet ready** because:
-1. **Live model latency (1.390s p50) exceeds the 1.0s target** — this is the single most critical gap.
+1. **Live model latency (1.390s baseline p50, 1.547s probe v2) exceeds the 1.0s target** — remote API variance dominates; downscaling to 512px JPEG hurt accuracy (`0.2 → 4.35px`) and `max_tokens=256` truncated Run 1. Sub-1s needs a faster model or local Ollama.
 2. **Physical execution remains untested** — cannot claim "computer-use agent" without verified clicks.
 3. **Demo video and resume PDF are outstanding** — required deliverables.
 

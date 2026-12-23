@@ -7,6 +7,7 @@ both `policy.execute_real=True` and explicit CLI opt-in (`--execute`).
 from __future__ import annotations
 
 import math
+import sys
 import time
 from typing import Callable
 
@@ -82,6 +83,36 @@ class RecordingInput:
         return [(e["x"], e["y"]) for e in self.events if e["action"] == "click"]
 
 
+def _win32_check_occlusion(x: int, y: int) -> str | None:
+    """Return a reason string if another top-level window covers (x, y), else None.
+
+    Uses pure ctypes calls to user32 (`GetForegroundWindow`, `WindowFromPoint`,
+    `GetAncestor`). Returns None safely on non-Windows or if APIs are unavailable.
+    """
+    if not sys.platform.startswith("win"):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        GA_ROOT = 2
+        fg = user32.GetForegroundWindow()
+        if not fg:
+            return None
+        pt = wintypes.POINT(int(x), int(y))
+        hit = user32.WindowFromPoint(pt)
+        if not hit:
+            return None
+        fg_root = user32.GetAncestor(fg, GA_ROOT) or fg
+        hit_root = user32.GetAncestor(hit, GA_ROOT) or hit
+        if int(fg_root) != int(hit_root):
+            return "target_occluded_by_other_window"
+    except Exception:
+        return None
+    return None
+
+
 class PyAutoGuiInput:
     """Real OS mouse/keyboard input via `pyautogui` (opt-in only, failsafe ON)."""
 
@@ -98,14 +129,48 @@ class PyAutoGuiInput:
         pyautogui.FAILSAFE = True
         return pyautogui
 
+    def check_occlusion(self, x: int, y: int) -> str | None:
+        return _win32_check_occlusion(x, y)
+
+    def release_stuck_inputs(self) -> None:
+        """Best-effort release of mouse button and modifier keys after an error."""
+        try:
+            pg = self._mod()
+        except Exception:
+            return
+        try:
+            pg.mouseUp(button="left")
+        except Exception:
+            pass
+        for key in ("shift", "ctrl", "alt"):
+            try:
+                pg.keyUp(key)
+            except Exception:
+                pass
+
     def click(self, x: int, y: int) -> None:
-        self._mod().click(int(x), int(y))
+        pg = self._mod()
+        try:
+            pg.click(int(x), int(y))
+        except Exception:
+            self.release_stuck_inputs()
+            raise
 
     def type_text(self, text: str) -> None:
-        self._mod().write(text, interval=0.01)
+        pg = self._mod()
+        try:
+            pg.write(text, interval=0.01)
+        except Exception:
+            self.release_stuck_inputs()
+            raise
 
     def press_key(self, key: str) -> None:
-        self._mod().press(key)
+        pg = self._mod()
+        try:
+            pg.press(key)
+        except Exception:
+            self.release_stuck_inputs()
+            raise
 
     def scroll(self, dx: int, dy: int) -> None:
         pg = self._mod()
@@ -115,7 +180,12 @@ class PyAutoGuiInput:
             pg.hscroll(int(dx) * 120)
 
     def hotkey(self, keys: tuple[str, ...]) -> None:
-        self._mod().hotkey(*keys)
+        pg = self._mod()
+        try:
+            pg.hotkey(*keys)
+        except Exception:
+            self.release_stuck_inputs()
+            raise
 
 
 class SafeExecutor:
@@ -213,9 +283,11 @@ class SafeExecutor:
                     reasons.append("superseded_instruction")
 
         # 7. Frame freshness check (compare grounded frame age only when wall-clocked)
+        # Use post-inference age limit for verification (allows slower remote APIs)
         ref_frame = fresh or grounded_frame
         if grounded_frame is not None and grounded_frame.source != "simulated":
-            if grounded_frame.age_seconds(t0) > self.policy.max_frame_age_s:
+            max_age = getattr(self.policy, "max_post_inference_frame_age_s", self.policy.max_frame_age_s)
+            if grounded_frame.age_seconds(t0) > max_age:
                 reasons.append("grounded_frame_too_stale")
 
         # 8. Coordinate bounds check
@@ -296,6 +368,20 @@ class SafeExecutor:
                 if "target_region_changed" in semantic.reasons:
                     reasons.append("target_region_changed")
 
+        # 10. Optional Win32 foreground occlusion check prior to real clicks
+        if (
+            self.policy.check_occlusion
+            and self.policy.execute_real
+            and needs_coords
+            and final_x is not None
+            and final_y is not None
+        ):
+            checker = getattr(self.input_backend, "check_occlusion", None)
+            if checker is not None:
+                occ_reason = checker(int(final_x), int(final_y))
+                if occ_reason:
+                    reasons.append(occ_reason)
+
         # Deduplicate preserving order
         dedup_reasons = list(dict.fromkeys(reasons))
         exec_ms = (time.monotonic() - t0) * 1000.0
@@ -349,7 +435,16 @@ class SafeExecutor:
             )
             return result
 
-        self._dispatch(action, final_x, final_y)
+        try:
+            self._dispatch(action, final_x, final_y)
+        except Exception:
+            release = getattr(self.input_backend, "release_stuck_inputs", None)
+            if release is not None:
+                try:
+                    release()
+                except Exception:
+                    pass
+            raise
         self.real_executions += 1
         result.status = "executed"
         self.log(

@@ -11,12 +11,15 @@ extract labelled bounding boxes from:
 
 from __future__ import annotations
 
+import atexit
 import io
 import json
 import math
 import os
+import queue
 import subprocess
 import sys
+import threading
 from abc import ABC, abstractmethod
 
 from .types import Action, Element, ElementMap, SemanticResult
@@ -134,66 +137,156 @@ class StaticElementMapProvider(ElementMapProvider):
 
 
 class WindowsUIAPowerShellProvider(ElementMapProvider):
-    """Zero-dependency Windows UI Automation walker using .NET UIAutomationClient.
+    """Zero-dependency Windows UI Automation walker using a persistent PowerShell host.
 
-    Enumerates controls on the foreground window (bounded by `max_elements`)
-    and returns semantic labels, bounding centers, and control types.
+    Reuses one background PowerShell process over stdin/stdout so the .NET
+    `UIAutomationClient` assembly is loaded ONCE instead of paying ~1.1s cold
+    start per query. Falls back to one clean restart if the worker dies or times out.
     """
 
     name = "win-uia"
+    _END_MARKER = "__VOXFRAME_UIA_END__"
+    _SERVER_SCRIPT = (
+        "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; "
+        "$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker; "
+        "$cond = [System.Windows.Automation.Condition]::TrueCondition; "
+        "$root = [System.Windows.Automation.AutomationElement]::RootElement; "
+        "while ($null -ne ($line = [Console]::In.ReadLine())) { "
+        "  if ($line -eq 'EXIT') { break }; "
+        "  $max = 120; "
+        "  if ($line -match '^QUERY\\s+(\\d+)$') { $max = [int]$matches[1] }; "
+        "  try { "
+        "    $fg = [System.Windows.Automation.AutomationElement]::FocusedElement; "
+        "    if ($null -eq $fg) { $fg = $root }; "
+        "    $win = $fg; "
+        "    while ($null -ne $win) { "
+        "      $p = $walker.GetParent($win); "
+        "      if ($null -eq $p -or $p -eq $root) { break }; "
+        "      $win = $p "
+        "    }; "
+        "    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond); "
+        "    $out = @(); "
+        "    for ($i = 0; $i -lt $all.Count -and $out.Count -lt $max; $i++) { "
+        "      $el = $all.Item($i); "
+        "      $name = $el.Current.Name; "
+        "      if ([string]::IsNullOrWhiteSpace($name)) { continue }; "
+        "      $r = $el.Current.BoundingRectangle; "
+        "      if ($r.IsEmpty -or $r.Width -le 0 -or $r.Height -le 0) { continue }; "
+        "      if ([double]::IsInfinity($r.Left) -or [double]::IsNaN($r.Left)) { continue }; "
+        "      $out += [pscustomobject]@{ "
+        "        label = $name; "
+        "        x = [int]($r.Left + $r.Width / 2); "
+        "        y = [int]($r.Top + $r.Height / 2); "
+        "        w = [int]$r.Width; "
+        "        h = [int]$r.Height; "
+        "        type = $el.Current.ControlType.ProgrammaticName "
+        "      } "
+        "    }; "
+        "    $json = if ($out.Count -eq 0) { '[]' } else { $out | ConvertTo-Json -Compress }; "
+        "    [Console]::Out.WriteLine($json); "
+        "  } catch { "
+        "    [Console]::Out.WriteLine('ERR:' + $_.Exception.Message.Replace(\"`n\", ' ')); "
+        "  }; "
+        "  [Console]::Out.WriteLine('__VOXFRAME_UIA_END__'); "
+        "  [Console]::Out.Flush(); "
+        "}"
+    )
 
-    def __init__(self, max_elements: int = 120, timeout_s: float = 2.0) -> None:
+    def __init__(self, max_elements: int = 120, timeout_s: float = 4.0) -> None:
         self.max_elements = max(1, max_elements)
         self.timeout_s = timeout_s
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen[str] | None = None
+        self._lines: queue.Queue[str | None] | None = None
+        self._reader: threading.Thread | None = None
+        atexit.register(self.close)
+
+    def _start_worker(self) -> None:
+        proc = subprocess.Popen(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", self._SERVER_SCRIPT],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        lines: queue.Queue[str | None] = queue.Queue()
+
+        def _pump() -> None:
+            try:
+                assert proc.stdout is not None
+                for ln in proc.stdout:
+                    lines.put(ln.rstrip("\r\n"))
+            finally:
+                lines.put(None)
+
+        reader = threading.Thread(target=_pump, daemon=True)
+        reader.start()
+        self._proc = proc
+        self._lines = lines
+        self._reader = reader
+
+    def close(self) -> None:
+        with self._lock:
+            self._kill_unlocked()
+
+    def _kill_unlocked(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._lines = None
+        self._reader = None
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None and proc.stdin is not None:
+                try:
+                    proc.stdin.write("EXIT\n")
+                    proc.stdin.flush()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=0.3)
+                except Exception:
+                    proc.kill()
+        except Exception:
+            pass
+
+    def _query_raw(self) -> str:
+        with self._lock:
+            for attempt in range(2):
+                try:
+                    if self._proc is None or self._proc.poll() is not None or self._lines is None:
+                        self._start_worker()
+                    assert self._proc is not None and self._proc.stdin is not None and self._lines is not None
+                    self._proc.stdin.write(f"QUERY {self.max_elements}\n")
+                    self._proc.stdin.flush()
+                    payload_lines: list[str] = []
+                    while True:
+                        try:
+                            item = self._lines.get(timeout=self.timeout_s)
+                        except queue.Empty as exc:
+                            raise TimeoutError(f"Windows UIA query timed out after {self.timeout_s}s") from exc
+                        if item is None:
+                            raise RuntimeError("Windows UIA worker exited unexpectedly")
+                        if item == self._END_MARKER:
+                            break
+                        payload_lines.append(item)
+                    out = "\n".join(payload_lines).strip()
+                    if out.startswith("ERR:"):
+                        raise ElementProviderUnavailable(f"Windows UIA error: {out[4:].strip()[:200]}")
+                    return out
+                except ElementProviderUnavailable:
+                    raise
+                except Exception as exc:
+                    self._kill_unlocked()
+                    if attempt == 1:
+                        raise ElementProviderUnavailable(f"Windows UIA query failed: {exc}") from exc
+            raise ElementProviderUnavailable("Windows UIA query failed")
 
     def element_map(self, frame) -> ElementMap:
         if not sys.platform.startswith("win"):
             raise ElementProviderUnavailable("win-uia is only supported on Windows.")
-        script = (
-            "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; "
-            "$fg = [System.Windows.Automation.AutomationElement]::FocusedElement; "
-            "if ($null -eq $fg) { $fg = [System.Windows.Automation.AutomationElement]::RootElement }; "
-            "$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker; "
-            "$win = $fg; "
-            "while ($null -ne $win) { "
-            "  $p = $walker.GetParent($win); "
-            "  if ($null -eq $p -or $p -eq [System.Windows.Automation.AutomationElement]::RootElement) { break }; "
-            "  $win = $p "
-            "}; "
-            f"$max = {self.max_elements}; "
-            "$cond = [System.Windows.Automation.Condition]::TrueCondition; "
-            "$all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond); "
-            "$out = @(); "
-            "for ($i = 0; $i -lt $all.Count -and $out.Count -lt $max; $i++) { "
-            "  $el = $all.Item($i); "
-            "  $name = $el.Current.Name; "
-            "  if ([string]::IsNullOrWhiteSpace($name)) { continue }; "
-            "  $r = $el.Current.BoundingRectangle; "
-            "  if ($r.IsEmpty -or $r.Width -le 0 -or $r.Height -le 0) { continue }; "
-            "  if ([double]::IsInfinity($r.Left) -or [double]::IsNaN($r.Left)) { continue }; "
-            "  $out += [pscustomobject]@{ "
-            "    label = $name; "
-            "    x = [int]($r.Left + $r.Width / 2); "
-            "    y = [int]($r.Top + $r.Height / 2); "
-            "    w = [int]$r.Width; "
-            "    h = [int]$r.Height; "
-            "    type = $el.Current.ControlType.ProgrammaticName "
-            "  } "
-            "}; "
-            "$out | ConvertTo-Json -Compress"
-        )
-        try:
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                capture_output=True,
-                text=True,
-                timeout=self.timeout_s,
-            )
-        except Exception as exc:
-            raise ElementProviderUnavailable(f"Windows UIA query failed: {exc}") from exc
-        if proc.returncode != 0:
-            raise ElementProviderUnavailable(f"Windows UIA exited {proc.returncode}: {proc.stderr.strip()[:200]}")
-        raw = proc.stdout.strip()
+        raw = self._query_raw()
         if not raw:
             return ElementMap(
                 elements=[],

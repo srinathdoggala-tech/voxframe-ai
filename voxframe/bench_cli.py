@@ -25,7 +25,6 @@ from typing import Any
 
 from .agent import SequentialBaselineAgent, VoxFrameAgent
 from .config import VoxFrameConfig
-from .executor import SafeExecutor
 from .metrics import compute_percentiles
 from .model import MockStreamingModel, OpenAICompatibleVisionModel, make_model
 from .scenarios import (
@@ -474,15 +473,6 @@ async def exp_live_model_synthetic(provider: str | None = None, runs: int = 5) -
         except Exception as exc:
             cancel_err = str(exc)
 
-        # Safe re-ground test: stale coords from base scene checked on shifted scene
-        executor = SafeExecutor(
-            screen_source=None,
-            policy=SafetyPolicy(execute_real=False),
-            element_provider=None,
-            current_generation=lambda: 1,
-        )
-        del executor
-
         warm_action = tt_action_s[1:] if len(tt_action_s) > 1 else []
         return {
             "label": "REAL_LIVE_MODEL_SYNTHETIC_UI",
@@ -633,9 +623,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-only", action="store_true", help="run ONLY the live VLM benchmark on synthetic UI PNGs")
     parser.add_argument("--live-runs", type=int, default=5, help="number of live VLM calls on synthetic UI")
     parser.add_argument("--provider", default=None, help="provider preset for --live-model")
-    parser.add_argument("--out", default="results_voxframe.json", help="output JSON path")
+    parser.add_argument("--out", default=None, help="output JSON path (defaults to results_live_probe.json with --live-only, else results_voxframe.json)")
     parser.add_argument("--charts-dir", default="charts", help="directory for generated charts")
     args = parser.parse_args(argv)
+    if args.out is None:
+        args.out = "results_live_probe.json" if args.live_only else "results_voxframe.json"
 
     async def _run_all() -> dict[str, Any]:
         scen = benchmark_scenario()

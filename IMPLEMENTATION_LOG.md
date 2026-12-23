@@ -50,3 +50,29 @@ All substantial engineering milestones, rationale, verification commands, and ou
   - Live `gemini-3.5-flash-lite` on synthetic UI PNGs: `5/5` hits, `0.2 px` mean error, `0.156s` live cancel, warm action-token p50 `1.390s`, exact `5` usage reports.
 - **Deliverables generated:** `BENCHMARKS.md`, `README.md`, `CHALLENGES_AND_SOLUTIONS.docx` (35 paragraphs, 5 tables, 4 embedded charts), `charts/*.png`.
 - **Verification:** `pytest tests_voxframe` (`40/40` passed in `22.90s`), `ruff check` clean.
+
+---
+
+## Entry 5 — P0 Bug Remediation, Hardening & Honest Live Re-Measurement (2026-12-23)
+
+- **What changed:**
+  - **Data safety:** Preserved overwritten `14:29:25Z` live run to `results_live_probe_v2.json`, restored authoritative 1,275-line `results_voxframe.json` from `HEAD`, and changed `voxframe/bench_cli.py` so `--live-only` defaults `--out` to `results_live_probe.json` instead of clobbering `results_voxframe.json`.
+  - **Model adapter (`voxframe/model.py`, `voxframe/config.py`, `.env.example`):**
+    - Implemented missing `_build_anthropic_payload` and `_parse_anthropic_sse` (with `/v1/messages` normalization avoiding `/v1/v1/messages`, top-level `system`, `cache_control`, base64 `image` `source`, and merged `message_start` + `message_delta` usage).
+    - Implemented real `prepare_image_payload` (aspect-preserving resize + JPEG encode + `image_scale` rescaling for `pixels` coord space) and optional `max_tokens`.
+    - Replaced non-existent `self.log(...)` with `logging.getLogger(__name__)`, unified retry config on `VoxFrameConfig`, captured HTTP `Retry-After` headers directly on `ModelAdapterError`, made retry backoff cancellable via `CancellationToken`, registered cancel callback once outside the retry loop, prevented retries after `action_emitted`, prevented double-counting `screenshots_sent`, and implemented a thread-safe closed/open/half-open single-probe circuit breaker.
+    - Replaced single-`{` brace scanner with `json.JSONDecoder.raw_decode` skipping preamble braces and non-action JSON objects.
+    - Added `httpx` trace hook (`connection.connect_tcp.started`) so `connection_stats()` reports real TCP connections created vs reused.
+  - **Agent / CLI / Safety / Media / UIA:**
+    - `voxframe/agent.py`: added `finished_generations` latch preventing vanish-button re-inference; fixed pre-inference staleness check to avoid burning retry budget or stalling on static screens (`_need_fresh_frame`).
+    - `voxframe/config.py`, `voxframe/demo_cli.py`: added `VoxFrameConfig.to_policy()` and wired `max_pre_inference_frame_age_s`, `max_post_inference_frame_age_s`, and `check_occlusion` into the CLI (plus `elem_provider.close()` cleanup).
+    - `voxframe/webrtc.py`: handled `aiortc` `MediaStreamError` stream termination and fixed planar stereo `(channels, samples)` downmix.
+    - `voxframe/executor.py`: added Win32 `ctypes` foreground occlusion check (opt-in `check_occlusion`) and best-effort `release_stuck_inputs()` cleanup on dispatch errors.
+    - `voxframe/elements.py`: upgraded `WindowsUIAPowerShellProvider` to reuse a persistent PowerShell host over stdin/stdout with sentinel framing and auto-restart.
+  - **Docs:** Corrected `FINAL_SUBMISSION_REPORT.md` latency numbers, live optimization results, and git status.
+- **Measured verification:**
+  - `pytest tests_voxframe -v`: **52/52 passed** (12 new tests added across all 3 test files).
+  - `ruff check voxframe tests_voxframe voxframe_demo.py voxframe_benchmark.py scripts`: **Clean**.
+  - Persistent Windows UIA (`WindowsUIAPowerShellProvider`, 50 els): **1,015.4 ms cold → 109.8 ms / 110.7 ms warm** (~9.2× faster warm).
+  - Live Gemini synthetic UI probe v3 (`results_live_probe_v3.json`, `512px` JPEG q75, `max_tokens=256`): **`4/5` hits** (Run 1 truncated mid-JSON by `max_tokens=256`), mean error **`4.35 px`** (max `12.2 px`, vs `0.2 px` baseline), `prompt_tokens=7,125` (vs `7,130` baseline), warm action-token p50 **`4.531s`**, live `httpx` TCP reuse **`requests=6, connections_created=1, connections_reused=4`**. Reverted defaults to `VOXFRAME_MAX_IMAGE_DIM=0`, `VOXFRAME_JPEG_QUALITY=0`, `VOXFRAME_MAX_TOKENS=0` (Anthropic fallback `512`).
+- **Remaining limitations:** Sub-1s live VLM latency not yet achieved; real mic (`sounddevice`/`vosk`) and physical execution (`pyautogui`) remain untested pending package/model installation; demo video and resume PDF remain pending user input.

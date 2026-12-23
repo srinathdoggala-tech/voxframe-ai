@@ -9,6 +9,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from .types import SafetyPolicy
+
+
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
@@ -80,6 +83,15 @@ def estimate_cost_usd(
     return (uncached * in_p + cached * ca_p + out * out_p) / 1_000_000.0
 
 
+def _env_int(name: str, default: int, *, fallback_name: str | None = None) -> int:
+    raw = os.environ.get(name)
+    if (raw is None or not raw.strip()) and fallback_name:
+        raw = os.environ.get(fallback_name)
+    if raw is None or not raw.strip():
+        return default
+    return int(raw)
+
+
 @dataclass(frozen=True)
 class VoxFrameConfig:
     """Runtime configuration resolved from environment variables."""
@@ -92,7 +104,14 @@ class VoxFrameConfig:
     context_delta: bool = False
     http_transport: str = "auto"
     model_timeout_s: float = 10.0
-    model_max_retries: int = 1
+    model_max_retries: int = 2
+    base_retry_delay_s: float = 0.5
+    max_retry_delay_s: float = 4.0
+    cb_threshold: int = 5
+    cb_reset_timeout_s: float = 30.0
+    max_image_dim: int = 0
+    jpeg_quality: int = 0
+    max_tokens: int = 0
     capture_fps: float = 15.0
     diff_threshold: float = 0.08
     monitor_index: int = 1
@@ -100,9 +119,15 @@ class VoxFrameConfig:
     execute_real: bool = False
     edge_margin_px: int = 0
     max_reground_dist_px: float = 60.0
+    # Pre-inference max frame age (queue staleness) - tight for fresh grounding
+    max_pre_inference_frame_age_s: float = 0.5
+    # Post-inference max frame age (verification staleness) - allows for slow remote APIs
+    max_post_inference_frame_age_s: float = 5.0
+    # Legacy field for backward compatibility
     max_frame_age_s: float = 2.0
     require_semantic: bool = False
     allow_destructive: bool = False
+    check_occlusion: bool = False
     prompt_cache_retention: str | None = None
     anthropic_cache_ttl: str | None = None
 
@@ -159,7 +184,16 @@ class VoxFrameConfig:
             context_delta=_env_bool("VOXFRAME_CONTEXT_DELTA", False),
             http_transport=os.environ.get("VOXFRAME_HTTP_TRANSPORT", "auto").strip().lower(),
             model_timeout_s=float(os.environ.get("VOXFRAME_MODEL_TIMEOUT_S", "10.0")),
-            model_max_retries=int(os.environ.get("VOXFRAME_MODEL_MAX_RETRIES", "1")),
+            model_max_retries=_env_int(
+                "VOXFRAME_MAX_RETRIES", 2, fallback_name="VOXFRAME_MODEL_MAX_RETRIES"
+            ),
+            base_retry_delay_s=float(os.environ.get("VOXFRAME_BASE_RETRY_DELAY", "0.5")),
+            max_retry_delay_s=float(os.environ.get("VOXFRAME_MAX_RETRY_DELAY", "4.0")),
+            cb_threshold=_env_int("VOXFRAME_CB_THRESHOLD", 5),
+            cb_reset_timeout_s=float(os.environ.get("VOXFRAME_CB_RESET_TIMEOUT", "30.0")),
+            max_image_dim=_env_int("VOXFRAME_MAX_IMAGE_DIM", 0),
+            jpeg_quality=_env_int("VOXFRAME_JPEG_QUALITY", 0),
+            max_tokens=_env_int("VOXFRAME_MAX_TOKENS", 0),
             capture_fps=float(os.environ.get("VOXFRAME_CAPTURE_FPS", "15.0")),
             diff_threshold=float(os.environ.get("VOXFRAME_DIFF_THRESHOLD", "0.08")),
             monitor_index=int(os.environ.get("VOXFRAME_MONITOR_INDEX", "1")),
@@ -167,12 +201,31 @@ class VoxFrameConfig:
             execute_real=_env_bool("VOXFRAME_EXECUTE_REAL", False),
             edge_margin_px=int(os.environ.get("VOXFRAME_EDGE_MARGIN_PX", "0")),
             max_reground_dist_px=float(os.environ.get("VOXFRAME_MAX_REGROUND_DIST_PX", "60.0")),
+            max_pre_inference_frame_age_s=float(os.environ.get("VOXFRAME_MAX_PRE_INFERENCE_FRAME_AGE_S", "0.5")),
+            max_post_inference_frame_age_s=float(os.environ.get("VOXFRAME_MAX_POST_INFERENCE_FRAME_AGE_S", "5.0")),
             max_frame_age_s=float(os.environ.get("VOXFRAME_MAX_FRAME_AGE_S", "2.0")),
             require_semantic=_env_bool("VOXFRAME_REQUIRE_SEMANTIC", False),
             allow_destructive=_env_bool("VOXFRAME_ALLOW_DESTRUCTIVE", False),
+            check_occlusion=_env_bool("VOXFRAME_CHECK_OCCLUSION", False),
             prompt_cache_retention=os.environ.get("VOXFRAME_PROMPT_CACHE_RETENTION"),
             anthropic_cache_ttl=os.environ.get("VOXFRAME_ANTHROPIC_CACHE_TTL"),
         )
+
+    def to_policy(self, **overrides) -> SafetyPolicy:
+        """Build a SafetyPolicy carrying all resolved timing and safety bounds."""
+        kwargs = {
+            "execute_real": self.execute_real,
+            "edge_margin_px": self.edge_margin_px,
+            "max_reground_dist_px": self.max_reground_dist_px,
+            "max_pre_inference_frame_age_s": self.max_pre_inference_frame_age_s,
+            "max_post_inference_frame_age_s": self.max_post_inference_frame_age_s,
+            "max_frame_age_s": self.max_frame_age_s,
+            "require_semantic": self.require_semantic,
+            "allow_destructive": self.allow_destructive,
+            "check_occlusion": self.check_occlusion,
+        }
+        kwargs.update({k: v for k, v in overrides.items() if v is not None})
+        return SafetyPolicy(**kwargs)
 
     def redacted_summary(self) -> dict[str, object]:
         """Return safe diagnostics with zero credential exposure."""
@@ -184,10 +237,17 @@ class VoxFrameConfig:
             "prompt_cache_mode": self.prompt_cache_mode,
             "context_delta": self.context_delta,
             "http_transport": self.http_transport,
+            "model_max_retries": self.model_max_retries,
+            "max_image_dim": self.max_image_dim,
+            "jpeg_quality": self.jpeg_quality,
+            "max_tokens": self.max_tokens,
+            "max_pre_inference_frame_age_s": self.max_pre_inference_frame_age_s,
+            "max_post_inference_frame_age_s": self.max_post_inference_frame_age_s,
             "capture_fps": self.capture_fps,
             "diff_threshold": self.diff_threshold,
             "asr_provider": self.asr_provider,
             "execute_real": self.execute_real,
             "require_semantic": self.require_semantic,
             "allow_destructive": self.allow_destructive,
+            "check_occlusion": self.check_occlusion,
         }

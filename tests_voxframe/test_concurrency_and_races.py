@@ -238,6 +238,75 @@ class TestConcurrencyAndRaces(unittest.TestCase):
         # 2 moved targets + 1 superseded 'cancel' click after user said 'actually click Save' = 3 stale!
         self.assertEqual(res["stale_actions_executed"], 3)
 
+    def test_finished_generation_latch_prevents_vanish_button_reinfer(self):
+        instr = Instruction(1, "click", "submit", "click Submit", 0.0, is_final=True)
+        vanished = Frame(2, 2, time.monotonic(), {"save": (720, 600)}, 0.8)
+        # Without latch: target missing != (800, 600) used to trigger re-infer.
+        self.assertEqual(
+            should_infer(instr, vanished, {1: (800, 600)}, attempted_generation=1, finished_generations={1}),
+            (False, "already_executed"),
+        )
+
+    def test_pre_inference_staleness_requests_fresh_frame_without_stalling(self):
+        from voxframe.screen import ScreenSource
+        from voxframe.types import CapturedFrame
+
+        class StaleThenFreshSource(ScreenSource):
+            name = "stale-then-fresh"
+
+            def __init__(self) -> None:
+                self.n = 0
+
+            def capture(self) -> CapturedFrame:
+                self.n += 1
+                if self.n == 1:
+                    # Old frame (> 0.1s)
+                    ts = time.monotonic() - 1.0
+                    diff = 0.9
+                else:
+                    # Fresh STATIC frame (diff=0.01 < threshold) — would stall without _need_fresh_frame!
+                    ts = time.monotonic()
+                    diff = 0.01
+                return CapturedFrame(
+                    frame_id=self.n,
+                    layout_version=1,
+                    captured_at=ts,
+                    image_png=None,
+                    width=1280,
+                    height=800,
+                    frame_hash="abcd" * 4,
+                    diff_score=diff,
+                    source="test-real",
+                    elements={"save": (720, 600)},
+                )
+
+        async def run():
+            q: asyncio.Queue = asyncio.Queue()
+            src = StaleThenFreshSource()
+            model = MockStreamingModel(latency=0.05, action_at=0.02, seed=1)
+            agent = VoxFrameAgent(
+                screen_source=src,
+                model=model,
+                asr_provider=TextInputASR(queue=q),
+                policy=SafetyPolicy(execute_real=False, max_pre_inference_frame_age_s=0.1, max_post_inference_frame_age_s=2.0),
+                fps=30.0,
+            )
+
+            async def feed():
+                await asyncio.sleep(0.02)
+                await q.put("click Save")
+                await asyncio.sleep(0.35)
+                await q.put(None)
+
+            feeder = asyncio.create_task(feed())
+            stats = await agent.run_continuous(duration=0.45)
+            await feeder
+            return stats, agent.attempts.get(1, 0)
+
+        stats, attempts = asyncio.run(run())
+        self.assertEqual(stats["dry_run_actions"], 1)
+        self.assertEqual(attempts, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -48,10 +48,13 @@ def should_infer(
     executed_coords: dict[int, tuple[int | None, int | None]],
     attempted_generation: int,
     diff_threshold: float = DEFAULT_DIFF_THRESHOLD,
+    finished_generations: set[int] | None = None,
 ) -> tuple[bool, str]:
     """Keyframe and relevance gating to avoid wasteful vision model calls."""
     if instruction is None:
         return False, "no_instruction"
+    if finished_generations is not None and instruction.generation_id in finished_generations:
+        return False, "already_executed"
     if instruction.generation_id in executed_coords:
         done_pos = executed_coords[instruction.generation_id]
         if instruction.action in ("press_key", "hotkey", "scroll"):
@@ -153,6 +156,8 @@ class VoxFrameAgent:
         self.attempted_generation: int = 0
         self.attempts: dict[int, int] = {}
         self.executed_coords: dict[int, tuple[int | None, int | None]] = {}
+        self.finished_generations: set[int] = set()
+        self._need_fresh_frame = False
         self._last_executed_key: tuple | None = None
         self._current_token: CancellationToken | None = None
         self._active_action_token: CancellationToken | None = None
@@ -345,7 +350,15 @@ class VoxFrameAgent:
             frame = cap.to_frame()
             first_frame = self.latest_frame is None
             self._push_frame(frame)
-            if not self.enable_gating or frame.diff_score >= self.diff_threshold or (first_frame and self.instruction is not None):
+            need_fresh = self._need_fresh_frame
+            if need_fresh:
+                self._need_fresh_frame = False
+            if (
+                not self.enable_gating
+                or frame.diff_score >= self.diff_threshold
+                or need_fresh
+                or (first_frame and self.instruction is not None)
+            ):
                 self.wake.set()
             sleep_for = interval - (time.monotonic() - started)
             if sleep_for > 0:
@@ -422,7 +435,12 @@ class VoxFrameAgent:
 
             if self.enable_gating:
                 ok, reason = should_infer(
-                    instr, frame, self.executed_coords, self.attempted_generation, self.diff_threshold
+                    instr,
+                    frame,
+                    self.executed_coords,
+                    self.attempted_generation,
+                    self.diff_threshold,
+                    finished_generations=self.finished_generations,
                 )
                 if not ok:
                     if reason in ("gated_low_diff", "already_executed_at_current_coords", "already_executed"):
@@ -430,12 +448,25 @@ class VoxFrameAgent:
                     continue
             else:
                 reason = "ungated"
-                if instr.generation_id in self.executed_coords:
+                if instr.generation_id in self.finished_generations or instr.generation_id in self.executed_coords:
                     continue
 
             att = self.attempts.get(instr.generation_id, 0)
             if att >= self.max_attempts_per_generation:
                 continue
+
+            # Pre-inference frame age check (queue staleness) - tight for fresh grounding.
+            # Do NOT burn retry budget or stall permanently on a static screen: request a
+            # fresh capture from observe_loop and retry on the next wake.
+            max_pre_age = getattr(self.policy, "max_pre_inference_frame_age_s", self.policy.max_frame_age_s)
+            if frame.source != "simulated" and frame.age_seconds() > max_pre_age:
+                self.metrics.gated_skips += 1
+                self.log(f"INFER skipped: frame too stale ({frame.age_seconds():.2f}s > {max_pre_age}s)")
+                self.attempted_generation = 0
+                self._need_fresh_frame = True
+                await asyncio.sleep(min(0.05, max(0.005, max_pre_age * 0.2)))
+                continue
+
             self.attempts[instr.generation_id] = att + 1
             self.attempted_generation = instr.generation_id
 
@@ -534,7 +565,7 @@ class VoxFrameAgent:
                 continue
             if self.paused:
                 continue
-            if action.generation_id in self.executed_coords:
+            if action.generation_id in self.finished_generations or action.generation_id in self.executed_coords:
                 continue
             # Fast generation check before blocking re-capture.
             if action.generation_id != self.generation_id:
@@ -613,6 +644,7 @@ class VoxFrameAgent:
         })
         if correct:
             self.executed_coords[action.generation_id] = (x, y)
+            self.finished_generations.add(action.generation_id)
             instr = self.instructions.get(action.generation_id)
             if instr is not None and action.generation_id not in self.metrics.latencies.speech_onset_to_action_s:
                 self.metrics.latencies.speech_onset_to_action_s[action.generation_id] = max(

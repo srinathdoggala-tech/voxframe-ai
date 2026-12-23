@@ -265,6 +265,155 @@ class TestWebRTCAdapters(unittest.TestCase):
         with self.assertRaises(WebRTCUnavailable):
             make_webrtc_asr(FakeAudioTrack([FakeAudioFrame(b"")]), provider="text")
 
+    def test_webrtc_media_stream_error_and_planar_stereo_downmix(self):
+        import array
+        import numpy as np
+        from voxframe.webrtc import WebRTCAudioMic, _pcm_from_audio_frame
+
+        class MediaStreamError(Exception):
+            pass
+
+        class EndingVideoTrack:
+            kind = "video"
+
+            def __init__(self):
+                self.n = 0
+
+            async def recv(self):
+                self.n += 1
+                if self.n == 1:
+                    return FakeVideoFrame(elements={"save": (10, 20)})
+                raise MediaStreamError("ended")
+
+        class EndingAudioTrack:
+            kind = "audio"
+
+            def __init__(self):
+                self.n = 0
+
+            async def recv(self):
+                self.n += 1
+                if self.n == 1:
+                    return FakeAudioFrame(pcm=b"\x01\x00" * 160)
+                raise MediaStreamError("ended")
+
+        class PlanarAVFrame:
+            sample_rate = 16000
+
+            class format:
+                is_planar = True
+
+            class layout:
+                channels = [0, 1]
+
+            def to_ndarray(self):
+                left = np.full(100, 0.5, dtype=np.float32)
+                right = np.full(100, -0.5, dtype=np.float32)
+                return np.stack([left, right], axis=0)
+
+        pcm, sr, ch = _pcm_from_audio_frame(PlanarAVFrame())
+        self.assertEqual((sr, ch), (16000, 1))
+        samples = array.array("h")
+        samples.frombytes(pcm)
+        self.assertEqual(len(samples), 100)
+        self.assertTrue(all(abs(s) <= 1 for s in samples))
+
+        async def run():
+            vs = WebRTCScreenSource(EndingVideoTrack())
+            self.assertEqual(await vs.sink.pump(), 1)
+            mic = WebRTCAudioMic(EndingAudioTrack())
+            chunks = [c async for c in mic.chunks()]
+            self.assertEqual(len(chunks), 1)
+
+        asyncio.run(run())
+
+
+class TestPersistentUIAProvider(unittest.TestCase):
+    def test_persistent_uia_reuses_worker_and_restarts_after_exit(self):
+        import io as _io
+        import time as _time
+        from unittest import mock
+        from voxframe.elements import WindowsUIAPowerShellProvider
+
+        spawned: list = []
+
+        class FakeStdin:
+            def __init__(self, stdout_ref):
+                self.stdout_ref = stdout_ref
+                self.commands: list[str] = []
+
+            def write(self, data: str):
+                self.commands.append(data)
+                if data.startswith("QUERY"):
+                    idx = len(spawned)
+                    self.stdout_ref.write(
+                        f'[{{"label":"Save-{idx}","x":100,"y":50,"w":60,"h":24,"type":"Button"}}]\n'
+                        "__VOXFRAME_UIA_END__\n"
+                    )
+                return len(data)
+
+            def flush(self):
+                pass
+
+        class FakeStdout:
+            def __init__(self):
+                self._q: list[str] = []
+                self._closed = False
+
+            def write(self, text: str):
+                self._q.extend(text.splitlines(keepends=True))
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                while not self._q and not self._closed:
+                    _time.sleep(0.005)
+                if not self._q:
+                    raise StopIteration
+                return self._q.pop(0)
+
+        class FakeProc:
+            def __init__(self):
+                self.stdout = FakeStdout()
+                self.stdin = FakeStdin(self.stdout)
+                self.stderr = _io.StringIO()
+                self._dead = False
+
+            def poll(self):
+                return 1 if self._dead else None
+
+            def wait(self, timeout=None):
+                del timeout
+                self._dead = True
+                self.stdout._closed = True
+                return 0
+
+            def kill(self):
+                self._dead = True
+                self.stdout._closed = True
+
+        def fake_popen(*_args, **_kwargs):
+            p = FakeProc()
+            spawned.append(p)
+            return p
+
+        prov = WindowsUIAPowerShellProvider(max_elements=20, timeout_s=1.0)
+        try:
+            with mock.patch("voxframe.elements.sys.platform", "win32"):
+                with mock.patch("voxframe.elements.subprocess.Popen", side_effect=fake_popen):
+                    m1 = prov.element_map(None)
+                    m2 = prov.element_map(None)
+                    self.assertEqual(len(spawned), 1)
+                    self.assertEqual(m1.elements[0].label, "Save-1")
+                    self.assertEqual(m2.elements[0].label, "Save-1")
+                    spawned[0]._dead = True
+                    m3 = prov.element_map(None)
+                    self.assertEqual(len(spawned), 2)
+                    self.assertEqual(m3.elements[0].label, "Save-2")
+        finally:
+            prov.close()
+
 
 if __name__ == "__main__":
     unittest.main()

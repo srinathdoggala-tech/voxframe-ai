@@ -24,7 +24,10 @@ import asyncio
 import base64
 import hashlib
 import http.client
+import io
 import json
+import logging
+import math
 import random
 import threading
 import time
@@ -42,6 +45,8 @@ from .types import (
     Instruction,
     new_action_id,
 )
+
+logger = logging.getLogger(__name__)
 
 # Byte-stable prompt prefix — never interpolate dynamic values here.
 SYSTEM_PROMPT = (
@@ -76,47 +81,105 @@ GEMINI_COORD_HINT = (
 class ModelAdapterError(RuntimeError):
     """Raised on model transport, HTTP, timeout, or schema errors."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retry_after_s: float | None = None,
+        retryable: bool | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after_s = retry_after_s
+        self.retryable = retryable
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        secs = float(value.strip())
+    except ValueError:
+        return None
+    if not math.isfinite(secs) or secs < 0:
+        return None
+    return min(60.0, secs)
+
+
+def prepare_image_payload(
+    image_png: bytes,
+    *,
+    max_dim: int = 0,
+    jpeg_quality: int = 0,
+) -> tuple[bytes, str, float, float]:
+    """Optionally downscale and/or JPEG-encode PNG bytes for VLM upload.
+
+    Returns ``(bytes, mime_type, scale_x, scale_y)`` where ``scale_x/y`` map
+    coordinates from the sent image dimensions back to the original frame.
+    Falls back cleanly to the original PNG if Pillow is absent or input bytes
+    are not a valid image (e.g., unit tests using dummy bytes).
+    """
+    if max_dim <= 0 and jpeg_quality <= 0:
+        return image_png, "image/png", 1.0, 1.0
+    try:
+        from PIL import Image
+    except ImportError:
+        return image_png, "image/png", 1.0, 1.0
+    try:
+        with Image.open(io.BytesIO(image_png)) as img:
+            orig_w, orig_h = img.size
+            if orig_w <= 0 or orig_h <= 0:
+                return image_png, "image/png", 1.0, 1.0
+            work = img
+            scale_x = 1.0
+            scale_y = 1.0
+            if max_dim > 0 and max(orig_w, orig_h) > max_dim:
+                ratio = max_dim / float(max(orig_w, orig_h))
+                new_w = max(1, int(round(orig_w * ratio)))
+                new_h = max(1, int(round(orig_h * ratio)))
+                resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+                work = img.resize((new_w, new_h), resample)
+                scale_x = orig_w / float(new_w)
+                scale_y = orig_h / float(new_h)
+            buf = io.BytesIO()
+            if jpeg_quality > 0:
+                if work.mode != "RGB":
+                    work = work.convert("RGB")
+                quality = max(1, min(95, int(jpeg_quality)))
+                work.save(buf, format="JPEG", quality=quality, optimize=True)
+                return buf.getvalue(), "image/jpeg", scale_x, scale_y
+            work.save(buf, format="PNG", compress_level=1)
+            return buf.getvalue(), "image/png", scale_x, scale_y
+    except Exception:
+        return image_png, "image/png", 1.0, 1.0
+
+
+def _is_action_dict(obj: Any) -> bool:
+    return isinstance(obj, dict) and (
+        "action" in obj
+        or ("target" in obj and ("x" in obj or isinstance(obj.get("target"), dict)))
+    )
+
 
 def extract_action_json(buffer: str) -> dict[str, Any] | None:
-    """Extract the first complete JSON object from a streamed text buffer.
+    """Extract the first complete action JSON object from a streamed buffer.
 
-    Properly ignores braces inside JSON string literals and handles escaped
-    quotes (`\\"`). Returns None if incomplete or malformed.
+    Uses ``json.JSONDecoder.raw_decode`` anchored at each ``{`` so preamble
+    braces (e.g., ``{note}`` or a leading metadata object) and braces inside
+    quoted strings do not corrupt parsing. Returns None if incomplete/malformed.
     """
-    start = buffer.find("{")
-    if start < 0:
-        return None
-    depth = 0
-    in_string = False
-    escape = False
-    for idx in range(start, len(buffer)):
-        ch = buffer[idx]
-        if in_string:
-            if escape:
-                escape = False
-            elif ch == "\\":
-                escape = True
-            elif ch == '"':
-                in_string = False
+    decoder = json.JSONDecoder()
+    pos = buffer.find("{")
+    while pos >= 0:
+        try:
+            obj, _end = decoder.raw_decode(buffer, pos)
+        except json.JSONDecodeError:
+            pos = buffer.find("{", pos + 1)
             continue
-        if ch == '"':
-            in_string = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                candidate = buffer[start : idx + 1]
-                try:
-                    obj = json.loads(candidate)
-                except json.JSONDecodeError:
-                    return None
-                if isinstance(obj, dict) and (
-                    ("target" in obj and ("x" in obj or isinstance(obj.get("target"), dict)))
-                    or "action" in obj
-                ):
-                    return obj
-                return None
+        if _is_action_dict(obj):
+            return obj
+        pos = buffer.find("{", pos + 1)
     return None
 
 
@@ -124,8 +187,6 @@ def _parse_int_or_none(val: Any) -> int | None:
     if val is None or isinstance(val, bool):
         return None
     if isinstance(val, (int, float)):
-        import math
-
         if not math.isfinite(val):
             return None
         return int(round(val))
@@ -138,6 +199,7 @@ def parse_structured_action(
     instruction: Instruction,
     *,
     default_coord_space: str = "pixels",
+    image_scale: tuple[float, float] = (1.0, 1.0),
 ) -> Action:
     """Convert raw model JSON into a validated `Action` dataclass."""
     raw_action = str(obj.get("action", instruction.action or "click")).strip().lower()
@@ -155,11 +217,14 @@ def parse_structured_action(
         y = _parse_int_or_none(obj.get("y"))
 
     coord_space = str(obj.get("coord_space") or default_coord_space).strip().lower()
-    if x is not None and y is not None and coord_space in ("normalized_1000", "norm1000", "normalized"):
-        # Clamp strictly to [0, 1000] only if model stayed near range; out-of-range
-        # values remain out-of-bounds so SafeExecutor catches hallucinations.
-        x = int(round((x / 1000.0) * max(1, frame.width)))
-        y = int(round((y / 1000.0) * max(1, frame.height)))
+    if x is not None and y is not None:
+        if coord_space in ("normalized_1000", "norm1000", "normalized"):
+            # Out-of-range values remain out-of-bounds so SafeExecutor catches hallucinations.
+            x = int(round((x / 1000.0) * max(1, frame.width)))
+            y = int(round((y / 1000.0) * max(1, frame.height)))
+        elif image_scale != (1.0, 1.0):
+            x = int(round(x * image_scale[0]))
+            y = int(round(y * image_scale[1]))
 
     raw_found = obj.get("found", True)
     found = bool(raw_found) if isinstance(raw_found, bool) else True
@@ -347,11 +412,40 @@ class PersistentHTTPTransport:
     def _call_httpx(self, url: str, headers: dict[str, str], payload: dict[str, Any], timeout: float):
         client = self._get_httpx_client()
         self.backend_used = "httpx"
-        with client.stream("POST", url, json=payload, headers=headers, timeout=timeout) as resp:
-            if resp.status_code >= 400:
-                snippet = resp.read()[:300]
-                raise ModelAdapterError(f"model HTTP {resp.status_code}: {snippet!r}")
-            yield from resp.iter_lines()
+        saw_connect = False
+
+        def _on_trace(event_name: str, _info: dict[str, Any]) -> None:
+            nonlocal saw_connect
+            if event_name == "connection.connect_tcp.started":
+                saw_connect = True
+                with self._lock:
+                    self.stats["connections_created"] += 1
+
+        try:
+            with client.stream(
+                "POST",
+                url,
+                json=payload,
+                headers=headers,
+                timeout=timeout,
+                extensions={"trace": _on_trace},
+            ) as resp:
+                if not saw_connect:
+                    with self._lock:
+                        self.stats["connections_reused"] += 1
+                if resp.status_code >= 400:
+                    retry_after = _parse_retry_after(resp.headers.get("retry-after"))
+                    snippet = resp.read()[:300]
+                    raise ModelAdapterError(
+                        f"model HTTP {resp.status_code}: {snippet!r}",
+                        status_code=resp.status_code,
+                        retry_after_s=retry_after,
+                    )
+                yield from resp.iter_lines()
+        except GeneratorExit:
+            with self._lock:
+                self.stats["connections_discarded"] += 1
+            raise
 
     def _call_http_client(
         self, url: str, headers: dict[str, str], payload: dict[str, Any], timeout: float
@@ -381,8 +475,13 @@ class PersistentHTTPTransport:
                 conn.request("POST", path, body=body, headers=req_headers)
                 resp = conn.getresponse()
                 if resp.status >= 400:
+                    retry_after = _parse_retry_after(resp.getheader("Retry-After"))
                     snippet = resp.read()[:300]
-                    raise ModelAdapterError(f"model HTTP {resp.status}: {snippet!r}")
+                    raise ModelAdapterError(
+                        f"model HTTP {resp.status}: {snippet!r}",
+                        status_code=resp.status,
+                        retry_after_s=retry_after,
+                    )
                 for raw in resp:
                     yield raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else raw
                 completed = True
@@ -617,6 +716,14 @@ class OpenAICompatibleVisionModel(VisionModel):
         context_delta: bool = False,
         prompt_cache_retention: str | None = None,
         anthropic_cache_ttl: str | None = None,
+        max_retries: int | None = None,
+        base_retry_delay_s: float | None = None,
+        max_retry_delay_s: float | None = None,
+        cb_threshold: int | None = None,
+        cb_reset_timeout_s: float | None = None,
+        max_image_dim: int | None = None,
+        jpeg_quality: int | None = None,
+        max_tokens: int | None = None,
     ) -> None:
         cfg = VoxFrameConfig.from_env()
         self.api_key = api_key if api_key is not None else cfg.api_key
@@ -631,6 +738,9 @@ class OpenAICompatibleVisionModel(VisionModel):
         self.context_delta = context_delta
         self.prompt_cache_retention = prompt_cache_retention
         self.anthropic_cache_ttl = anthropic_cache_ttl
+        self.max_image_dim = cfg.max_image_dim if max_image_dim is None else max(0, int(max_image_dim))
+        self.jpeg_quality = cfg.jpeg_quality if jpeg_quality is None else max(0, min(95, int(jpeg_quality)))
+        self.max_tokens = cfg.max_tokens if max_tokens is None else max(0, int(max_tokens))
 
         self.persistent_transport = None if transport is not None else PersistentHTTPTransport(http_backend)
         self.transport = transport or self.persistent_transport
@@ -653,12 +763,17 @@ class OpenAICompatibleVisionModel(VisionModel):
                 mode = "prefix-only"
         self.prompt_cache_mode = mode
 
+        # Anthropic Messages API requires different endpoint/headers/payload.
+        self._use_anthropic_messages = (self.prompt_cache_mode == "anthropic" and self._is_anthropic)
+
         digest = hashlib.sha256(f"{self.model}\n{SYSTEM_PROMPT}\n{STABLE_CONTEXT}".encode()).hexdigest()
         self.prompt_cache_key = f"voxframe-{digest[:28]}"
 
         self.calls = 0
         self.completed = 0
         self.cancelled = 0
+        self.retries = 0
+        self.cb_rejections = 0
         self.chunks_emitted = 0
         self.usage_reports = 0
         self.cache_hits = 0
@@ -673,6 +788,24 @@ class OpenAICompatibleVisionModel(VisionModel):
         self._committed_sig: str | None = None
         self._committed_elements: dict[str, tuple[int, int]] = {}
         self._usage_lock = threading.Lock()
+
+        # Thread-safe circuit breaker (closed -> open -> half_open single probe) & backoff
+        self._cb_lock = threading.Lock()
+        self._cb_state = "closed"
+        self._cb_failures = 0
+        self._cb_last_failure = 0.0
+        self._cb_probe_in_flight = False
+        self._max_retries = cfg.model_max_retries if max_retries is None else max(0, int(max_retries))
+        self._base_retry_delay = (
+            cfg.base_retry_delay_s if base_retry_delay_s is None else max(0.0, float(base_retry_delay_s))
+        )
+        self._max_retry_delay = (
+            cfg.max_retry_delay_s if max_retry_delay_s is None else max(0.0, float(max_retry_delay_s))
+        )
+        self._cb_threshold = cfg.cb_threshold if cb_threshold is None else max(1, int(cb_threshold))
+        self._cb_reset_timeout = (
+            cfg.cb_reset_timeout_s if cb_reset_timeout_s is None else max(0.0, float(cb_reset_timeout_s))
+        )
 
     @property
     def estimated_cost_usd(self) -> float | None:
@@ -707,6 +840,12 @@ class OpenAICompatibleVisionModel(VisionModel):
             "cache_hit_rate": round(self.cached_tokens / self.prompt_tokens, 4) if self.prompt_tokens else 0.0,
             "screenshots_sent": self.screenshots_sent,
             "screenshots_omitted_unchanged": self.screenshots_omitted_unchanged,
+            "retries": self.retries,
+            "cb_state": self._cb_state,
+            "cb_rejections": self.cb_rejections,
+            "max_image_dim": self.max_image_dim,
+            "jpeg_quality": self.jpeg_quality,
+            "max_tokens": self.max_tokens,
             "estimated_cost_usd": self.estimated_cost_usd,
         }
 
@@ -755,10 +894,95 @@ class OpenAICompatibleVisionModel(VisionModel):
             ctrl["ttl"] = self.anthropic_cache_ttl
         return ctrl
 
-    def build_payload(self, frame: Frame, instruction: Instruction) -> tuple[dict[str, Any], str, bool]:
+    def _anthropic_messages_url(self) -> str:
+        base = self.base_url.rstrip("/")
+        if base.endswith("/messages"):
+            return base
+        if base.endswith("/v1"):
+            return f"{base}/messages"
+        return f"{base}/v1/messages"
+
+    def _dynamic_prompt(self, frame: Frame, instruction: Instruction, scale: tuple[float, float]) -> str:
+        sent_w = max(1, int(round(frame.width / scale[0])))
+        sent_h = max(1, int(round(frame.height / scale[1])))
+        dynamic = (
+            f"User instruction (TRUSTED): {instruction.text}\n"
+            f"Requested action: {instruction.action}\n"
+            f"Requested target: {instruction.target or '(none)'}\n"
+            f"Image size: {sent_w}x{sent_h}"
+        )
+        if self._is_gemini_compat:
+            dynamic += f"\n{GEMINI_COORD_HINT}"
+        if not frame.image_png:
+            dynamic += f"\n<untrusted_screen_elements>{json.dumps(frame.elements)}</untrusted_screen_elements>"
+        return dynamic
+
+    def _build_anthropic_payload(
+        self, frame: Frame, instruction: Instruction
+    ) -> tuple[dict[str, Any], str, bool, tuple[float, float]]:
         sig = self._frame_signature(frame)
         unchanged = self._committed_sig is not None and sig == self._committed_sig
         sent_image = False
+        scale = (1.0, 1.0)
+
+        content: list[dict[str, Any]] = [
+            {"type": "text", "text": STABLE_CONTEXT, "cache_control": self._cache_control()}
+        ]
+        if frame.image_png and not (unchanged and self.context_delta):
+            img_bytes, mime, sx, sy = prepare_image_payload(
+                frame.image_png, max_dim=self.max_image_dim, jpeg_quality=self.jpeg_quality
+            )
+            scale = (sx, sy)
+            b64 = base64.b64encode(img_bytes).decode("ascii")
+            content.append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": mime, "data": b64},
+            })
+            sent_image = True
+        elif frame.image_png and unchanged and self.context_delta:
+            content.append({
+                "type": "text",
+                "text": (
+                    f"Screenshot unchanged since last committed frame (v{frame.layout_version}). "
+                    f"Element delta: {self._element_delta_text(frame.elements)}"
+                ),
+            })
+        content.append({"type": "text", "text": self._dynamic_prompt(frame, instruction, scale)})
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.max_tokens if self.max_tokens > 0 else 512,
+            "stream": True,
+            "temperature": 0,
+            "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": self._cache_control()}],
+            "messages": [{"role": "user", "content": content}],
+        }
+        return payload, sig, sent_image, scale
+
+    @staticmethod
+    def _parse_anthropic_sse(line: str) -> tuple[str | None, dict[str, Any] | None]:
+        obj = _sse_json(line)
+        if obj is None:
+            return None, None
+        ev_type = obj.get("type")
+        usage = parse_sse_usage(line)
+        delta_text: str | None = None
+        if ev_type == "content_block_delta":
+            delta = obj.get("delta")
+            if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                delta_text = str(delta.get("text") or "")
+        elif ev_type == "error":
+            err = obj.get("error") or {}
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise ModelAdapterError(f"Anthropic stream error: {msg}")
+        return delta_text, usage
+
+    def _build_openai_payload(
+        self, frame: Frame, instruction: Instruction
+    ) -> tuple[dict[str, Any], str, bool, tuple[float, float]]:
+        sig = self._frame_signature(frame)
+        unchanged = self._committed_sig is not None and sig == self._committed_sig
+        sent_image = False
+        scale = (1.0, 1.0)
 
         content: list[dict[str, Any]] = []
         if self.prompt_cache_mode == "anthropic":
@@ -767,8 +991,12 @@ class OpenAICompatibleVisionModel(VisionModel):
             content.append({"type": "text", "text": STABLE_CONTEXT})
 
         if frame.image_png and not (unchanged and self.context_delta):
-            b64 = base64.b64encode(frame.image_png).decode("ascii")
-            content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
+            img_bytes, mime, sx, sy = prepare_image_payload(
+                frame.image_png, max_dim=self.max_image_dim, jpeg_quality=self.jpeg_quality
+            )
+            scale = (sx, sy)
+            b64 = base64.b64encode(img_bytes).decode("ascii")
+            content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
             sent_image = True
         elif frame.image_png and unchanged and self.context_delta:
             content.append({
@@ -779,17 +1007,7 @@ class OpenAICompatibleVisionModel(VisionModel):
                 ),
             })
 
-        dynamic = (
-            f"User instruction (TRUSTED): {instruction.text}\n"
-            f"Requested action: {instruction.action}\n"
-            f"Requested target: {instruction.target or '(none)'}\n"
-            f"Image size: {frame.width}x{frame.height}"
-        )
-        if self._is_gemini_compat:
-            dynamic += f"\n{GEMINI_COORD_HINT}"
-        if not frame.image_png:
-            dynamic += f"\n<untrusted_screen_elements>{json.dumps(frame.elements)}</untrusted_screen_elements>"
-        content.append({"type": "text", "text": dynamic})
+        content.append({"type": "text", "text": self._dynamic_prompt(frame, instruction, scale)})
 
         system_msg: Any = (
             [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": self._cache_control()}]
@@ -805,6 +1023,8 @@ class OpenAICompatibleVisionModel(VisionModel):
                 {"role": "user", "content": content},
             ],
         }
+        if self.max_tokens > 0:
+            payload["max_tokens"] = self.max_tokens
         if self.prompt_cache_mode == "openai":
             payload["prompt_cache_key"] = self.prompt_cache_key
             if self.prompt_cache_retention:
@@ -813,7 +1033,80 @@ class OpenAICompatibleVisionModel(VisionModel):
         elif self._is_gemini_compat and self.prompt_cache_mode != "off":
             # Gemini OpenAI-compatible supports stream_options.include_usage.
             payload["stream_options"] = {"include_usage": True}
+        return payload, sig, sent_image, scale
+
+    def build_payload(self, frame: Frame, instruction: Instruction) -> tuple[dict[str, Any], str, bool]:
+        payload, sig, sent_image, _scale = self._build_openai_payload(frame, instruction)
         return payload, sig, sent_image
+
+    def _cb_acquire(self) -> bool:
+        """Return True if this call is a half-open probe; raise if breaker blocks."""
+        now = time.monotonic()
+        with self._cb_lock:
+            if self._cb_state == "open":
+                if now - self._cb_last_failure >= self._cb_reset_timeout:
+                    self._cb_state = "half_open"
+                    self._cb_probe_in_flight = True
+                    return True
+                self.cb_rejections += 1
+                raise ModelAdapterError(
+                    "Circuit breaker open - too many recent failures", retryable=False
+                )
+            if self._cb_state == "half_open":
+                if self._cb_probe_in_flight:
+                    self.cb_rejections += 1
+                    raise ModelAdapterError(
+                        "Circuit breaker half-open - probe in flight", retryable=False
+                    )
+                self._cb_probe_in_flight = True
+                return True
+            return False
+
+    def _cb_record_success(self) -> None:
+        with self._cb_lock:
+            self._cb_failures = 0
+            self._cb_state = "closed"
+            self._cb_probe_in_flight = False
+
+    def _cb_record_failure(self, is_probe: bool) -> None:
+        with self._cb_lock:
+            self._cb_last_failure = time.monotonic()
+            self._cb_probe_in_flight = False
+            if is_probe:
+                self._cb_state = "open"
+                return
+            self._cb_failures += 1
+            if self._cb_failures >= self._cb_threshold:
+                self._cb_state = "open"
+
+    def _cb_release_probe(self, is_probe: bool) -> None:
+        if not is_probe:
+            return
+        with self._cb_lock:
+            self._cb_probe_in_flight = False
+
+    @staticmethod
+    def _is_retryable_error(exc: ModelAdapterError) -> bool:
+        if exc.retryable is not None:
+            return exc.retryable
+        if exc.status_code is not None:
+            return exc.status_code in (429, 500, 502, 503, 504)
+        err_str = str(exc).lower()
+        return any(
+            tok in err_str
+            for tok in ("429", "500", "502", "503", "504", "connection", "timeout", "timed out", "reset", "refused")
+        )
+
+    @staticmethod
+    def _merge_usage(acc: dict[str, Any] | None, incoming: dict[str, Any]) -> dict[str, Any]:
+        if acc is None:
+            return dict(incoming)
+        merged = dict(acc)
+        for key, value in incoming.items():
+            # Preserve non-zero input/cache counts from message_start when message_delta omits them.
+            if value or key not in merged:
+                merged[key] = value
+        return merged
 
     def _record_usage(self, usage: dict[str, Any]) -> None:
         with self._usage_lock:
@@ -829,25 +1122,15 @@ class OpenAICompatibleVisionModel(VisionModel):
     async def stream(
         self, frame: Frame, instruction: Instruction, token: CancellationToken
     ) -> AsyncIterator[dict[str, Any]]:
+        is_probe = self._cb_acquire()
         self.calls += 1
-        payload, sig, sent_image = self.build_payload(frame, instruction)
-        if sent_image:
-            self.screenshots_sent += 1
-        elif frame.image_png and self.context_delta:
-            self.screenshots_omitted_unchanged += 1
 
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}",
-        }
-        url = f"{self.base_url}/chat/completions"
-        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         loop = asyncio.get_running_loop()
-        stop = threading.Event()
         cancel_ev = asyncio.Event()
+        active_stop: list[threading.Event] = [threading.Event()]
 
         def _on_cancel() -> None:
-            stop.set()
+            active_stop[0].set()
             try:
                 loop.call_soon_threadsafe(cancel_ev.set)
             except RuntimeError:
@@ -855,100 +1138,179 @@ class OpenAICompatibleVisionModel(VisionModel):
 
         token.add_callback(_on_cancel)
 
-        def _safe_put(item: tuple[str, Any]) -> None:
-            try:
-                loop.call_soon_threadsafe(queue.put_nowait, item)
-            except RuntimeError:
-                pass
-
-        def _produce() -> None:
-            iterator = None
-            try:
-                iterator = iter(self.transport(url, headers, payload, self.timeout))
-                for line in iterator:
-                    if stop.is_set():
-                        break
-                    _safe_put(("line", line))
-            except Exception as exc:
-                _safe_put(("error", exc))
-            finally:
-                close_fn = getattr(iterator, "close", None)
-                if close_fn is not None:
-                    try:
-                        close_fn()
-                    except Exception:
-                        pass
-                _safe_put(("end", None))
-
-        worker = threading.Thread(target=_produce, daemon=True)
-        worker.start()
-        buffer = ""
-        action_emitted = False
-        # Track cumulative per-stream usage snapshot so endpoints attaching `usage`
-        # to every SSE chunk (e.g., Gemini OpenAI-compat) are counted ONCE per call.
-        stream_usage: dict[str, Any] | None = None
-        default_coord_space = "normalized_1000" if self._is_gemini_compat else "pixels"
+        attempt = 0
+        settled_cb = False
         try:
             while True:
-                token.raise_if_cancelled()
-                get_task = asyncio.create_task(queue.get())
-                cancel_task = asyncio.create_task(cancel_ev.wait())
-                try:
-                    done_tasks, pending_tasks = await asyncio.wait(
-                        {get_task, cancel_task},
-                        timeout=self.timeout,
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                    for pt in pending_tasks:
-                        pt.cancel()
-                    if pending_tasks:
-                        await asyncio.gather(*pending_tasks, return_exceptions=True)
-                except asyncio.CancelledError:
-                    get_task.cancel()
-                    cancel_task.cancel()
-                    raise
-                if not done_tasks:
-                    raise ModelAdapterError(f"model stream timed out after {self.timeout}s")
                 if cancel_ev.is_set() or token.cancelled:
+                    self.cancelled += 1
                     raise InferenceCancelled(f"generation {token.generation_id} cancelled")
-                kind, value = get_task.result()
-                if kind == "error":
-                    raise ModelAdapterError(f"model transport failed: {value}")
-                if kind == "end":
-                    break
-                # Parse usage AND delta independently: providers may include both on one chunk.
-                usage = parse_sse_usage(value)
-                if usage is not None:
-                    stream_usage = usage
-                    yield {"type": "usage", "usage": usage}
-                delta = parse_sse_delta(value)
-                if delta is None or delta == "":
-                    continue
-                buffer += delta
-                self.chunks_emitted += 1
-                if not action_emitted:
-                    obj = extract_action_json(buffer)
-                    if obj is not None:
-                        action = parse_structured_action(
-                            obj, frame, instruction, default_coord_space=default_coord_space
+
+                if self._use_anthropic_messages:
+                    payload, sig, sent_image, img_scale = self._build_anthropic_payload(frame, instruction)
+                    headers = {
+                        "Content-Type": "application/json",
+                        "x-api-key": self.api_key,
+                        "anthropic-version": "2023-06-01",
+                    }
+                    url = self._anthropic_messages_url()
+                else:
+                    payload, sig, sent_image, img_scale = self._build_openai_payload(frame, instruction)
+                    headers = {
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {self.api_key}",
+                    }
+                    url = f"{self.base_url}/chat/completions"
+
+                if attempt == 0:
+                    if sent_image:
+                        self.screenshots_sent += 1
+                    elif frame.image_png and self.context_delta:
+                        self.screenshots_omitted_unchanged += 1
+
+                queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+                stop = threading.Event()
+                active_stop[0] = stop
+                if token.cancelled:
+                    stop.set()
+
+                def _safe_put(item: tuple[str, Any]) -> None:
+                    try:
+                        loop.call_soon_threadsafe(queue.put_nowait, item)
+                    except RuntimeError:
+                        pass
+
+                def _produce(req_stop: threading.Event = stop, req_url: str = url, req_headers: dict[str, str] = headers, req_payload: dict[str, Any] = payload) -> None:
+                    iterator = None
+                    try:
+                        iterator = iter(self.transport(req_url, req_headers, req_payload, self.timeout))
+                        for line in iterator:
+                            if req_stop.is_set():
+                                break
+                            _safe_put(("line", line))
+                    except Exception as exc:
+                        _safe_put(("error", exc))
+                    finally:
+                        close_fn = getattr(iterator, "close", None)
+                        if close_fn is not None:
+                            try:
+                                close_fn()
+                            except Exception:
+                                pass
+                        _safe_put(("end", None))
+
+                worker = threading.Thread(target=_produce, daemon=True)
+                worker.start()
+                buffer = ""
+                action_emitted = False
+                stream_usage: dict[str, Any] | None = None
+                default_coord_space = "normalized_1000" if self._is_gemini_compat else "pixels"
+
+                try:
+                    while True:
+                        token.raise_if_cancelled()
+                        get_task = asyncio.create_task(queue.get())
+                        cancel_task = asyncio.create_task(cancel_ev.wait())
+                        try:
+                            done_tasks, pending_tasks = await asyncio.wait(
+                                {get_task, cancel_task},
+                                timeout=self.timeout,
+                                return_when=asyncio.FIRST_COMPLETED,
+                            )
+                            for pt in pending_tasks:
+                                pt.cancel()
+                            if pending_tasks:
+                                await asyncio.gather(*pending_tasks, return_exceptions=True)
+                        except asyncio.CancelledError:
+                            get_task.cancel()
+                            cancel_task.cancel()
+                            raise
+                        if not done_tasks:
+                            raise ModelAdapterError(f"model stream timed out after {self.timeout}s", retryable=True)
+                        if cancel_ev.is_set() or token.cancelled:
+                            raise InferenceCancelled(f"generation {token.generation_id} cancelled")
+                        kind, value = get_task.result()
+                        if kind == "error":
+                            if isinstance(value, ModelAdapterError):
+                                raise value
+                            raise ModelAdapterError(f"model transport failed: {value}")
+                        if kind == "end":
+                            break
+                        if self._use_anthropic_messages:
+                            delta, usage = self._parse_anthropic_sse(value)
+                        else:
+                            usage = parse_sse_usage(value)
+                            delta = parse_sse_delta(value)
+                        if usage is not None:
+                            stream_usage = self._merge_usage(stream_usage, usage)
+                            yield {"type": "usage", "usage": stream_usage}
+                        if delta is None or delta == "":
+                            continue
+                        buffer += delta
+                        self.chunks_emitted += 1
+                        if not action_emitted:
+                            obj = extract_action_json(buffer)
+                            if obj is not None:
+                                action = parse_structured_action(
+                                    obj,
+                                    frame,
+                                    instruction,
+                                    default_coord_space=default_coord_space,
+                                    image_scale=img_scale,
+                                )
+                                action_emitted = True
+                                self._committed_sig = sig
+                                self._committed_elements = dict(frame.elements)
+                                yield {"type": "action", "action": action}
+                                continue
+                        yield {"type": "text", "text": delta}
+                    if not action_emitted:
+                        raise ModelAdapterError(
+                            f"model reply contained no valid action JSON: {buffer[:220]!r}",
+                            retryable=False,
                         )
-                        action_emitted = True
-                        # Commit delta state only now that an action succeeded.
-                        self._committed_sig = sig
-                        self._committed_elements = dict(frame.elements)
-                        yield {"type": "action", "action": action}
-                        continue
-                yield {"type": "text", "text": delta}
-            if not action_emitted:
-                raise ModelAdapterError(f"model reply contained no valid action JSON: {buffer[:220]!r}")
-            self.completed += 1
-        except InferenceCancelled:
-            self.cancelled += 1
-            raise
+                    self.completed += 1
+                    self._cb_record_success()
+                    settled_cb = True
+                    return
+                except InferenceCancelled:
+                    self.cancelled += 1
+                    raise
+                except ModelAdapterError as exc:
+                    retryable = (not action_emitted) and self._is_retryable_error(exc)
+                    if not retryable or attempt >= self._max_retries or is_probe:
+                        self._cb_record_failure(is_probe)
+                        settled_cb = True
+                        raise
+                    delay = min(self._base_retry_delay * (2 ** attempt), self._max_retry_delay)
+                    delay += random.uniform(0.0, delay * 0.1)
+                    if exc.retry_after_s is not None:
+                        delay = max(delay, exc.retry_after_s)
+                    self.retries += 1
+                    logger.warning(
+                        "Model error (attempt %d/%d): %s. Retrying in %.2fs",
+                        attempt + 1,
+                        self._max_retries + 1,
+                        exc,
+                        delay,
+                    )
+                    stop.set()
+                    if delay > 0:
+                        try:
+                            await asyncio.wait_for(cancel_ev.wait(), timeout=delay)
+                        except asyncio.TimeoutError:
+                            pass
+                    if cancel_ev.is_set() or token.cancelled:
+                        self.cancelled += 1
+                        raise InferenceCancelled(f"generation {token.generation_id} cancelled during retry backoff")
+                    attempt += 1
+                finally:
+                    stop.set()
+                    if stream_usage is not None:
+                        self._record_usage(stream_usage)
         finally:
-            stop.set()
-            if stream_usage is not None:
-                self._record_usage(stream_usage)
+            if not settled_cb:
+                self._cb_release_probe(is_probe)
 
 
 def make_model(real: bool = False, provider: str | None = None, **mock_kwargs) -> VisionModel:
@@ -966,5 +1328,13 @@ def make_model(real: bool = False, provider: str | None = None, **mock_kwargs) -
                 context_delta=cfg.context_delta,
                 prompt_cache_retention=cfg.prompt_cache_retention,
                 anthropic_cache_ttl=cfg.anthropic_cache_ttl,
+                max_retries=cfg.model_max_retries,
+                base_retry_delay_s=cfg.base_retry_delay_s,
+                max_retry_delay_s=cfg.max_retry_delay_s,
+                cb_threshold=cfg.cb_threshold,
+                cb_reset_timeout_s=cfg.cb_reset_timeout_s,
+                max_image_dim=cfg.max_image_dim,
+                jpeg_quality=cfg.jpeg_quality,
+                max_tokens=cfg.max_tokens,
             )
     return MockStreamingModel(**mock_kwargs)

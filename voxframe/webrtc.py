@@ -152,6 +152,10 @@ def convert_video_frame(
     )
 
 
+def _is_stream_ended_error(exc: BaseException) -> bool:
+    return isinstance(exc, StopAsyncIteration) or type(exc).__name__ == "MediaStreamError"
+
+
 def _pcm_from_audio_frame(raw) -> tuple[bytes, int, int]:
     if isinstance(raw, (bytes, bytearray)):
         return bytes(raw), SAMPLE_RATE, 1
@@ -167,10 +171,30 @@ def _pcm_from_audio_frame(raw) -> tuple[bytes, int, int]:
         import numpy as np
 
         arr = np.asarray(to_ndarray())
-        if arr.dtype != np.int16:
-            arr = (np.clip(arr, -1.0, 1.0) * 32767).astype(np.int16) if arr.dtype.kind == "f" else arr.astype(np.int16)
-        channels = arr.shape[0] if arr.ndim == 2 else 1
-        return arr.tobytes(), int(getattr(raw, "sample_rate", SAMPLE_RATE)), channels
+        if arr.dtype.kind == "f":
+            arr_f = np.clip(arr, -1.0, 1.0)
+        else:
+            arr_f = arr.astype(np.float32) / 32768.0 if arr.dtype == np.int16 else arr.astype(np.float32)
+
+        fmt = getattr(raw, "format", None)
+        is_planar = getattr(fmt, "is_planar", None)
+        layout = getattr(raw, "layout", None)
+        layout_channels = getattr(layout, "channels", None)
+        n_channels = len(layout_channels) if layout_channels else int(getattr(raw, "channels", 1) or 1)
+
+        if arr_f.ndim == 2:
+            if is_planar is True or (is_planar is None and arr_f.shape[0] > 1 and arr_f.shape[0] <= 8):
+                # Planar layout: (channels, samples) -> average channels directly to mono.
+                mono_f = arr_f.mean(axis=0)
+                mono_i16 = (np.clip(mono_f, -1.0, 1.0) * 32767.0).astype(np.int16)
+                return mono_i16.tobytes(), int(getattr(raw, "sample_rate", SAMPLE_RATE)), 1
+            # Packed layout: (1, samples * channels)
+            flat = arr_f.reshape(-1)
+            packed_i16 = (np.clip(flat, -1.0, 1.0) * 32767.0).astype(np.int16)
+            return packed_i16.tobytes(), int(getattr(raw, "sample_rate", SAMPLE_RATE)), max(1, n_channels)
+
+        flat_i16 = (np.clip(arr_f.reshape(-1), -1.0, 1.0) * 32767.0).astype(np.int16)
+        return flat_i16.tobytes(), int(getattr(raw, "sample_rate", SAMPLE_RATE)), max(1, n_channels)
     raise WebRTCUnavailable(f"Unsupported audio frame type: {type(raw)!r}")
 
 
@@ -252,8 +276,10 @@ class WebRTCFrameSink:
         while max_frames is None or count < max_frames:
             try:
                 raw = await self.track.recv()
-            except StopAsyncIteration:
-                break
+            except Exception as exc:
+                if _is_stream_ended_error(exc):
+                    break
+                raise
             self.ingest(raw)
             count += 1
         return count
@@ -332,8 +358,9 @@ class WebRTCAudioMic(MicSource):
                     except asyncio.QueueEmpty:
                         pass
                 self._queue.put_nowait(converted)
-        except StopAsyncIteration:
-            pass
+        except Exception as exc:
+            if not _is_stream_ended_error(exc):
+                raise
         finally:
             if self._queue.full():
                 try:

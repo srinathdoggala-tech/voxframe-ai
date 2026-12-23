@@ -1,0 +1,203 @@
+{
+  "environment": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.9",
+    "cpu_count": 8,
+    "machine": "AMD64",
+    "timestamp_utc": "2026-12-23T15:50:55Z"
+  },
+  "live_model_synthetic_ui": {
+    "label": "REAL_LIVE_MODEL_SYNTHETIC_UI",
+    "status": "measured",
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "runs": 5,
+    "hits": "4/5",
+    "hit_rate": 0.8,
+    "pixel_error_px": {
+      "n": 4,
+      "mean": 4.35,
+      "std": 5.2596,
+      "ci95_half_width": 5.1544,
+      "min": 1.0,
+      "p50": 2.0,
+      "p90": 12.2,
+      "p95": 12.2,
+      "p99": 12.2,
+      "max": 12.2
+    },
+    "ttft_s": {
+      "n": 4,
+      "mean": 3.3242,
+      "std": 1.8624,
+      "ci95_half_width": 1.8251,
+      "min": 1.047,
+      "p50": 2.657,
+      "p90": 5.265,
+      "p95": 5.265,
+      "p99": 5.265,
+      "max": 5.265
+    },
+    "action_token_s_all": {
+      "n": 4,
+      "mean": 3.496,
+      "std": 1.8975,
+      "ci95_half_width": 1.8596,
+      "min": 1.156,
+      "p50": 2.844,
+      "p90": 5.453,
+      "p95": 5.453,
+      "p99": 5.453,
+      "max": 5.453
+    },
+    "action_token_s_warm": {
+      "n": 3,
+      "mean": 4.276,
+      "std": 1.3231,
+      "ci95_half_width": 1.4972,
+      "min": 2.844,
+      "p50": 4.531,
+      "p90": 5.453,
+      "p95": 5.453,
+      "p99": 5.453,
+      "max": 5.453
+    },
+    "total_stream_s": {
+      "n": 4,
+      "mean": 3.5117,
+      "std": 1.8972,
+      "ci95_half_width": 1.8592,
+      "min": 1.172,
+      "p50": 2.86,
+      "p90": 5.468,
+      "p95": 5.468,
+      "p99": 5.468,
+      "max": 5.468
+    },
+    "live_cancellation": {
+      "cancelled_cleanly": true,
+      "elapsed_s": 0.156,
+      "error": null
+    },
+    "cache_stats": {
+      "mode": "prefix-only",
+      "model": "gemini-3.5-flash-lite",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "prompt_cache_key": "voxframe-7087ee9cbd70db9824b6745b44d9",
+      "usage_reports": 5,
+      "cache_hits": 0,
+      "prompt_tokens": 7125,
+      "cached_tokens": 0,
+      "completion_tokens": 297,
+      "cache_creation_tokens": 0,
+      "cache_hit_rate": 0.0,
+      "screenshots_sent": 6,
+      "screenshots_omitted_unchanged": 0,
+      "retries": 0,
+      "cb_state": "closed",
+      "cb_rejections": 0,
+      "max_image_dim": 512,
+      "jpeg_quality": 75,
+      "max_tokens": 256,
+      "estimated_cost_usd": null
+    },
+    "connection_stats": {
+      "backend": "httpx",
+      "requests": 6,
+      "connections_created": 1,
+      "connections_reused": 4,
+      "connections_discarded": 0,
+      "connections_expired": 0,
+      "stale_retries": 0
+    },
+    "records": [
+      {
+        "run": 1,
+        "scene": "base",
+        "target": "save",
+        "error": "model reply contained no valid action JSON: '{\"action\": \"click\", \"target\": {\"label'"
+      },
+      {
+        "run": 2,
+        "scene": "base",
+        "target": "settings",
+        "is_cold": false,
+        "predicted": [
+          765,
+          31
+        ],
+        "ground_truth": [
+          765,
+          32
+        ],
+        "pixel_error": 1.0,
+        "hit_box": true,
+        "ttft_s": 1.047,
+        "action_token_s": 1.156,
+        "total_s": 1.172,
+        "confidence": 1.0
+      },
+      {
+        "run": 3,
+        "scene": "base",
+        "target": "profile",
+        "is_cold": false,
+        "predicted": [
+          915,
+          31
+        ],
+        "ground_truth": [
+          917,
+          32
+        ],
+        "pixel_error": 2.2,
+        "hit_box": true,
+        "ttft_s": 4.328,
+        "action_token_s": 4.531,
+        "total_s": 4.547,
+        "confidence": 1.0
+      },
+      {
+        "run": 4,
+        "scene": "shifted",
+        "target": "submit",
+        "is_cold": false,
+        "predicted": [
+          522,
+          426
+        ],
+        "ground_truth": [
+          522,
+          428
+        ],
+        "pixel_error": 2.0,
+        "hit_box": true,
+        "ttft_s": 5.265,
+        "action_token_s": 5.453,
+        "total_s": 5.468,
+        "confidence": 1.0
+      },
+      {
+        "run": 5,
+        "scene": "banner",
+        "target": "cancel",
+        "is_cold": false,
+        "predicted": [
+          284,
+          456
+        ],
+        "ground_truth": [
+          282,
+          468
+        ],
+        "pixel_error": 12.2,
+        "hit_box": true,
+        "ttft_s": 2.657,
+        "action_token_s": 2.844,
+        "total_s": 2.86,
+        "confidence": 1.0
+      }
+    ]
+  }
+}

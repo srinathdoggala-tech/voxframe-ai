@@ -41,14 +41,17 @@ async def _run_simulation() -> int:
 async def _run_real(args: argparse.Namespace) -> int:
     cfg = VoxFrameConfig.from_env(provider_override=args.provider)
     exec_real = bool(args.execute)
-    policy = SafetyPolicy(
+    policy = cfg.to_policy(
         execute_real=exec_real,
         edge_margin_px=args.margin,
         max_reground_dist_px=args.max_distance,
         max_frame_age_s=args.max_frame_age,
-        require_semantic=args.require_semantic,
-        allow_destructive=args.allow_destructive,
+        max_pre_inference_frame_age_s=args.max_pre_frame_age,
+        max_post_inference_frame_age_s=args.max_post_frame_age,
+        require_semantic=True if args.require_semantic else None,
+        allow_destructive=True if args.allow_destructive else None,
         auto_reground_from_semantic=args.auto_reground,
+        check_occlusion=True if args.check_occlusion else None,
     )
     mode_label = "REAL EXECUTION ENABLED" if exec_real else "REAL OBSERVATION + DRY-RUN (safe default)"
     print("=================================================================")
@@ -104,6 +107,8 @@ async def _run_real(args: argparse.Namespace) -> int:
         stats = {"stopped_by": "keyboard_interrupt"}
     finally:
         model.close()
+        if hasattr(elem_provider, "close"):
+            elem_provider.close()
         source.close()
 
     print("\n--- Real-Mode Session Stats ---")
@@ -133,7 +138,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--template-dir", default=None, help="template PNG directory for --element-provider template")
     parser.add_argument("--margin", type=int, default=0, help="reject clicks within N px of screen border")
     parser.add_argument("--max-distance", type=float, default=60.0, help="max px drift before mismatch")
-    parser.add_argument("--max-frame-age", type=float, default=2.0, help="max grounded frame age in seconds")
+    parser.add_argument("--max-frame-age", type=float, default=None, help="legacy max grounded frame age in seconds")
+    parser.add_argument("--max-pre-frame-age", type=float, default=None, help="max frame age before inference starts (s)")
+    parser.add_argument("--max-post-frame-age", type=float, default=None, help="max grounded frame age after inference (s)")
+    parser.add_argument("--check-occlusion", action="store_true", help="abort real Win32 clicks if another window covers target")
     parser.add_argument("--require-semantic", action="store_true", help="abort when semantic identity cannot be verified")
     parser.add_argument("--auto-reground", action="store_true", help="re-center directly on high-confidence semantic match")
     parser.add_argument("--webrtc-fake", action="store_true", help="run stdlib fake-track WebRTC backpressure check")
