@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voxframe-ai"
+version = "0.1.0"
+description = "Low-latency real-time multimodal computer-use agent with concurrent observe/listen/infer/execute loops."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+desktop = ["mss>=9.0", "Pillow>=10.0", "pyautogui>=0.9"]
+uia = ["pywinauto>=0.6"]
+ocr = ["pytesseract>=0.3.10", "Pillow>=10.0"]
+template = ["opencv-python>=4.8", "numpy>=1.24"]
+voice = ["vosk>=0.3.45", "sounddevice>=0.4"]
+whisper = ["faster-whisper>=1.0", "sounddevice>=0.4"]
+http = ["httpx>=0.27"]
+webrtc = ["aiortc>=1.9", "websockets>=12.0"]
+docs = ["matplotlib>=3.8", "python-docx>=1.1"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+include = ["voxframe*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests_voxframe"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["scogo_agent", "tests", "demo.py", "benchmark.py"]

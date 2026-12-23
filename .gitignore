@@ -1,0 +1,42 @@
+# Secrets & local environment
+.env
+.env.local
+*.key
+*.pem
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+.venv/
+venv/
+
+# Private media, captures, logs & scratch
+*.wav
+*.mp3
+*.mp4
+*.mkv
+screenshots/
+recordings/
+audio_cache/
+logs/
+*.log
+tmp/
+scratch/
+
+# Unlicensed upstream reference starter files (do NOT commit/publish without author license)
+scogo_agent/
+demo.py
+benchmark.py
+tests/
+results.json
+chart.svg
+sensitivity.svg
+requirements-optional.txt
