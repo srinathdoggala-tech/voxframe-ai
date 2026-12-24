@@ -27,6 +27,8 @@ REFERENCE_PRICING_PER_M: dict[str, tuple[float, float, float]] = {
     "gpt-4o": (2.50, 1.25, 10.00),
     "gemini-2.5-flash-lite": (0.10, 0.025, 0.40),
     "gemini-2.5-flash": (0.30, 0.075, 2.50),
+    "gemini-3.5-flash-lite": (0.10, 0.025, 0.40),
+    "gemini-3.5-flash": (0.30, 0.075, 2.50),
 }
 
 

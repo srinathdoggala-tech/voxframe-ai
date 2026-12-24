@@ -1,0 +1,148 @@
+{
+  "environment": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.9",
+    "cpu_count": 8,
+    "machine": "AMD64",
+    "timestamp_utc": "2026-12-24T10:31:40Z"
+  },
+  "live_model_synthetic_ui": {
+    "label": "REAL_LIVE_MODEL_SYNTHETIC_UI",
+    "status": "measured",
+    "provider": "compatible",
+    "model": "gemma4:latest",
+    "base_url": "http://localhost:11434/v1",
+    "runs": 5,
+    "hits": "0/5",
+    "hit_rate": 0.0,
+    "pixel_error_px": {
+      "n": 0,
+      "mean": null,
+      "std": null,
+      "ci95_half_width": null,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "ttft_s": {
+      "n": 0,
+      "mean": null,
+      "std": null,
+      "ci95_half_width": null,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "action_token_s_all": {
+      "n": 0,
+      "mean": null,
+      "std": null,
+      "ci95_half_width": null,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "action_token_s_warm": {
+      "n": 0,
+      "mean": null,
+      "std": null,
+      "ci95_half_width": null,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "total_stream_s": {
+      "n": 0,
+      "mean": null,
+      "std": null,
+      "ci95_half_width": null,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "live_cancellation": {
+      "cancelled_cleanly": false,
+      "elapsed_s": null,
+      "error": "Circuit breaker open - too many recent failures"
+    },
+    "cache_stats": {
+      "mode": "prefix-only",
+      "model": "gemma4:latest",
+      "base_url": "http://localhost:11434/v1",
+      "prompt_cache_key": "voxframe-ee22babd4a2d91f8f38e689aae8f",
+      "usage_reports": 0,
+      "cache_hits": 0,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "completion_tokens": 0,
+      "cache_creation_tokens": 0,
+      "cache_hit_rate": 0.0,
+      "screenshots_sent": 5,
+      "screenshots_omitted_unchanged": 0,
+      "retries": 10,
+      "cb_state": "open",
+      "cb_rejections": 1,
+      "max_image_dim": 512,
+      "jpeg_quality": 75,
+      "max_tokens": 256,
+      "estimated_cost_usd": null
+    },
+    "connection_stats": {
+      "backend": "httpx",
+      "requests": 15,
+      "connections_created": 7,
+      "connections_reused": 7,
+      "connections_discarded": 0,
+      "connections_expired": 0,
+      "stale_retries": 0
+    },
+    "estimated_cost_usd": null,
+    "records": [
+      {
+        "run": 1,
+        "scene": "base",
+        "target": "save",
+        "error": "model transport failed: timed out"
+      },
+      {
+        "run": 2,
+        "scene": "base",
+        "target": "settings",
+        "error": "model HTTP 500: b'{\"error\":{\"message\":\"llama-server startup failed after projector CPU offload retry: llama-server process has terminated: exit status 1: llama_init_from_model: failed to initialize the context: Gemma4Assistant requires ctx_other to be set (this warning is normal during memory fitting)\\\\nggml_backend_c'"
+      },
+      {
+        "run": 3,
+        "scene": "base",
+        "target": "profile",
+        "error": "model HTTP 500: b'{\"error\":{\"message\":\"llama-server startup failed after projector CPU offload retry: llama-server process has terminated: exit status 1: llama_init_from_model: failed to initialize the context: Gemma4Assistant requires ctx_other to be set (this warning is normal during memory fitting)\\\\nggml_backend_c'"
+      },
+      {
+        "run": 4,
+        "scene": "shifted",
+        "target": "submit",
+        "error": "model HTTP 500: b'{\"error\":{\"message\":\"llama-server startup failed after projector CPU offload retry: llama-server reported out-of-memory during startup: llama_init_from_model: failed to initialize the context: Gemma4Assistant requires ctx_other to be set (this warning is normal during memory fitting)\\\\nggml_backend_c'"
+      },
+      {
+        "run": 5,
+        "scene": "banner",
+        "target": "cancel",
+        "error": "model HTTP 500: b'{\"error\":{\"message\":\"llama-server startup failed after projector CPU offload retry: llama-server process has terminated: exit status 1: llama_init_from_model: failed to initialize the context: Gemma4Assistant requires ctx_other to be set (this warning is normal during memory fitting)\\\\nggml_backend_c'"
+      }
+    ]
+  }
+}
