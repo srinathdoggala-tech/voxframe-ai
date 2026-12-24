@@ -3,14 +3,18 @@
 
 This creates a harmless local Tkinter window with clearly identifiable buttons
 (Save, Submit, Cancel, Settings) for safe physical click testing.
+
+Prints each button's screen coordinates at startup so a caller can drive
+`pyautogui.click(x, y)` against them and verify real OS input landed.
 """
 
 from __future__ import annotations
 
 import sys
+import time
+import json
+from pathlib import Path
 import tkinter as tk
-from tkinter import ttk
-from typing import Callable
 
 
 class TestUIApp:
@@ -66,7 +70,7 @@ class TestUIApp:
             btn = tk.Button(
                 panel, text=label, bg=bg, fg=fg, font=("Segoe UI", 14, "bold"),
                 bd=0, activebackground=bg, activeforeground=fg,
-                command=lambda l=label: self._on_click(l)
+                command=lambda lbl=label: self._on_click(lbl)
             )
             btn.place(x=x, y=y, width=w, height=h)
 
@@ -104,17 +108,20 @@ class TestUIApp:
         print("=== Test UI Element Positions (screen coordinates) ===")
         for label, (x, y) in self.element_positions.items():
             print(f"  {label}: ({x}, {y})")
-        print("========================================================")
+        print("========================================================", flush=True)
 
     def _on_click(self, label: str) -> None:
-        import time
         self.click_log.append({
             "label": label,
             "time": time.time(),
-            "expected_pos": self.element_positions.get(label.lower())
+            "expected_pos": self.element_positions.get(label.lower()),
         })
         self.status_var.set(f"Clicked: {label} at {self.element_positions.get(label.lower())}")
-        print(f"[UI] Click recorded: {label} at {self.element_positions.get(label.lower())}")
+        print(f"[UI] Click recorded: {label} at {self.element_positions.get(label.lower())}", flush=True)
+        try:
+            Path("click_log.json").write_text(json.dumps(self.click_log, indent=2), encoding="utf-8")
+        except Exception:
+            pass
 
     def get_positions(self) -> dict[str, tuple[int, int]]:
         return dict(self.element_positions)
@@ -123,7 +130,7 @@ class TestUIApp:
         return list(self.click_log)
 
     def run(self) -> None:
-        print("Test UI running. Close window to exit.")
+        print("Test UI running. Close window to exit.", flush=True)
         self.root.mainloop()
 
 

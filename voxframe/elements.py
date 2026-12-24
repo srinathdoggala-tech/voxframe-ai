@@ -141,7 +141,9 @@ class WindowsUIAPowerShellProvider(ElementMapProvider):
 
     Reuses one background PowerShell process over stdin/stdout so the .NET
     `UIAutomationClient` assembly is loaded ONCE instead of paying ~1.1s cold
-    start per query. Falls back to one clean restart if the worker dies or times out.
+    start per query. Walks RootElement descendants (all top-level windows) so the
+    agent can ground targets even when its own console owns foreground focus.
+    Falls back to one clean restart if the worker dies or times out.
     """
 
     name = "win-uia"
@@ -153,34 +155,30 @@ class WindowsUIAPowerShellProvider(ElementMapProvider):
         "$root = [System.Windows.Automation.AutomationElement]::RootElement; "
         "while ($null -ne ($line = [Console]::In.ReadLine())) { "
         "  if ($line -eq 'EXIT') { break }; "
-        "  $max = 120; "
+        "  $max = 400; "
         "  if ($line -match '^QUERY\\s+(\\d+)$') { $max = [int]$matches[1] }; "
         "  try { "
-        "    $fg = [System.Windows.Automation.AutomationElement]::FocusedElement; "
-        "    if ($null -eq $fg) { $fg = $root }; "
-        "    $win = $fg; "
-        "    while ($null -ne $win) { "
-        "      $p = $walker.GetParent($win); "
-        "      if ($null -eq $p -or $p -eq $root) { break }; "
-        "      $win = $p "
-        "    }; "
-        "    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond); "
+        "    $tops = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $cond); "
         "    $out = @(); "
-        "    for ($i = 0; $i -lt $all.Count -and $out.Count -lt $max; $i++) { "
-        "      $el = $all.Item($i); "
-        "      $name = $el.Current.Name; "
-        "      if ([string]::IsNullOrWhiteSpace($name)) { continue }; "
-        "      $r = $el.Current.BoundingRectangle; "
-        "      if ($r.IsEmpty -or $r.Width -le 0 -or $r.Height -le 0) { continue }; "
-        "      if ([double]::IsInfinity($r.Left) -or [double]::IsNaN($r.Left)) { continue }; "
-        "      $out += [pscustomobject]@{ "
-        "        label = $name; "
-        "        x = [int]($r.Left + $r.Width / 2); "
-        "        y = [int]($r.Top + $r.Height / 2); "
-        "        w = [int]$r.Width; "
-        "        h = [int]$r.Height; "
-        "        type = $el.Current.ControlType.ProgrammaticName "
-        "      } "
+        "    for ($ti = 0; $ti -lt $tops.Count -and $out.Count -lt $max; $ti++) { "
+        "      $w = $tops.Item($ti); "
+        "      $kids = $w.FindAll([System.Windows.Automation.TreeScope]::Children, $cond); "
+        "      for ($i = 0; $i -lt $kids.Count -and $out.Count -lt $max; $i++) { "
+        "        $el = $kids.Item($i); "
+        "        $name = $el.Current.Name; "
+        "        if ([string]::IsNullOrWhiteSpace($name)) { continue }; "
+        "        $r = $el.Current.BoundingRectangle; "
+        "        if ($r.IsEmpty -or $r.Width -le 0 -or $r.Height -le 0) { continue }; "
+        "        if ([double]::IsInfinity($r.Left) -or [double]::IsNaN($r.Left)) { continue }; "
+        "        $out += [pscustomobject]@{ "
+        "          label = $name; "
+        "          x = [int]($r.Left + $r.Width / 2); "
+        "          y = [int]($r.Top + $r.Height / 2); "
+        "          w = [int]$r.Width; "
+        "          h = [int]$r.Height; "
+        "          type = $el.Current.ControlType.ProgrammaticName "
+        "        } "
+        "      }; "
         "    }; "
         "    $json = if ($out.Count -eq 0) { '[]' } else { $out | ConvertTo-Json -Compress }; "
         "    [Console]::Out.WriteLine($json); "
@@ -192,7 +190,7 @@ class WindowsUIAPowerShellProvider(ElementMapProvider):
         "}"
     )
 
-    def __init__(self, max_elements: int = 120, timeout_s: float = 4.0) -> None:
+    def __init__(self, max_elements: int = 400, timeout_s: float = 4.0) -> None:
         self.max_elements = max(1, max_elements)
         self.timeout_s = timeout_s
         self._lock = threading.Lock()

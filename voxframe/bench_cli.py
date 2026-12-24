@@ -433,6 +433,7 @@ async def exp_live_model_synthetic(provider: str | None = None, runs: int = 5) -
                     "action_token_s": round(action_t, 4) if action_t is not None else None,
                     "total_s": round(total_t, 4),
                     "confidence": action.confidence,
+                    "estimated_cost_usd": model.estimated_cost_usd,
                 })
             else:
                 records.append({
@@ -491,6 +492,7 @@ async def exp_live_model_synthetic(provider: str | None = None, runs: int = 5) -
             "live_cancellation": {"cancelled_cleanly": cancel_ok, "elapsed_s": cancel_elapsed_s, "error": cancel_err},
             "cache_stats": model.cache_stats(),
             "connection_stats": model.connection_stats(),
+            "estimated_cost_usd": model.estimated_cost_usd,
             "records": records,
         }
     finally:
