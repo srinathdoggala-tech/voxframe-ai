@@ -447,6 +447,26 @@ class SafeExecutor:
             raise
         self.real_executions += 1
         result.status = "executed"
+
+        # Receipt verification: re-capture after the action and confirm the target
+        # region changed (strong evidence the pointer event landed) or semantic
+        # identity still holds (weak but non-zero). Records receipt for audit.
+        if self.screen_source is not None and needs_coords:
+            try:
+                after = self.screen_source.capture()
+                receipt_frame = after.to_frame()
+                if action.x is not None and action.y is not None:
+                    before_sig = fresh.region_signature(action.x, action.y) if fresh else None
+                    after_sig = receipt_frame.region_signature(action.x, action.y)
+                    if before_sig is not None and after_sig is not None:
+                        diff = _bytes_mae(before_sig, after_sig)
+                        result.receipt_verified = diff > REGION_MAE_THRESHOLD
+                        result.receipt_method = "post_click_region_diff" if result.receipt_verified else "region_unchanged"
+                    else:
+                        result.receipt_method = "region_unavailable"
+            except Exception:
+                result.receipt_method = "capture_error"
+
         self.log(
             f"EXECUTE REAL {action.action} {action.target!r} "
             f"@ ({final_x},{final_y}) "

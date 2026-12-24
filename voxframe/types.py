@@ -348,6 +348,8 @@ class ExecutionResult:
     final_y: int | None = None
     regrounded: bool = False
     exec_latency_ms: float = 0.0
+    receipt_verified: bool = False
+    receipt_method: str = "none"
     timestamp: float = field(default_factory=time.monotonic)
 
 
