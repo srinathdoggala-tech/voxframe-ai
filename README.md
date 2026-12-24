@@ -11,7 +11,7 @@
 
 Built for the **Scogo AI Internship Challenge** (deadline: **25 December 2026, 6:00 PM IST**). All core simulation, concurrency, testing, and default HTTP streaming run on the **Python 3.10+ standard library** with zero mandatory third-party packages.
 
-**Demo video:** *(Placeholder — to be recorded following [DEMO_SCRIPT.md](DEMO_SCRIPT.md); no external video link exists yet.)*
+**Demo video:** [demo.webm](demo.webm) (8s screen recording) · See [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for the narrated walkthrough.
 
 [Architecture](#architecture) · [Benchmarks](#benchmarks-simulated-vs-real) · [Capability Matrix](#real-vs-simulated-capability-matrix) · [Quick Start](#5-minute-windows-quickstart) · [Safety](#safety-privacy--prompt-injection-defense) · [Limitations](#honest-status--known-limitations)
 
