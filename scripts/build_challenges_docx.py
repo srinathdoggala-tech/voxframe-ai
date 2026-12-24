@@ -84,7 +84,7 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
     # 2. Licensing & Clean-Room Engineering Decision
     _add_heading(doc, "2. Upstream Audit & Clean-Room Implementation", 1)
     doc.add_paragraph(
-        "The initial workspace contained files from minowau/scogo-computer-use-agent (attributed to "
+        "The initial workspace contained files from the upstream reference (attributed to "
         "Jaswant Prabhas Jupalli), with no LICENSE file and no .git history. Because public visibility does "
         "not grant redistribution rights, those files were treated strictly as an unlicensed technical "
         "reference, quarantined via .gitignore with original attribution preserved in THIRD_PARTY_NOTICES.md, "

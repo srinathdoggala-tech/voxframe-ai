@@ -27,7 +27,7 @@ Note: This license applies only to the original VoxFrame AI implementation
 `*.md`, `*.docx`, `charts/`, `scripts/`).
 
 The following files/directories are EXCLUDED from this license as they are
-unlicensed upstream reference files from `minowau/scogo-computer-use-agent`:
+unlicensed upstream reference files:
 - `scogo_agent/`
 - `demo.py`
 - `benchmark.py`
