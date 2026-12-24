@@ -75,8 +75,8 @@ def main() -> int:
             policy=policy,
             element_provider=elem_provider,
             fps=5.0,
-            diff_threshold=0.01,
-            verbose=False,
+            diff_threshold=0.001,
+            verbose=True,
         )
         try:
             await agent.run_continuous(duration=4.0)
