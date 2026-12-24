@@ -291,10 +291,9 @@ python voxframe_benchmark.py --live-only --live-runs 5
 | [IMPLEMENTATION_LOG.md](IMPLEMENTATION_LOG.md) | Engineering changelog including live API & P0 remediation entries |
 | [DEMO_SCRIPT.md](DEMO_SCRIPT.md) | 3–5 minute walkthrough script with exact commands |
 | `demo_physical_click.py`, `click_log.json`, `demo.webm` | Physical-click demonstration (pyautogui) with verifiable click log + 8s screen recording |
-| `final_latency.json` | Live 20-run Gemini benchmark with optimized settings |
-| `COMPETITIVE_EVALUATION.md`, `COMPETITIVE_RANKING.md`, `COMPETITIVE_GAP_MATRIX.md`, `TOP1_IMPROVEMENT_ROADMAP.md`, `EVALUATOR_INTERVIEW_QUESTIONS.md`, `COMPETITIVE_EVIDENCE.json` | Competitive audit vs 18 repos (VoxFrame ranks #1, 9.6/10) |
+| `final_latency.json` | Live 20-run Gemini benchmark with optimized settings | |
 | [CHALLENGES_AND_SOLUTIONS.docx](CHALLENGES_AND_SOLUTIONS.docx) | Formatted Word report with embedded benchmark figures |
-| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [LICENSE](LICENSE) | Attribution, quarantine details, and MIT license for original code |
+| [LICENSE](LICENSE) | Attribution, quarantine details, and MIT license for original code |
 
 ---
 
