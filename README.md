@@ -20,7 +20,7 @@ Built for the **Scogo AI Internship Challenge** (deadline: **25 December 2026, 6
 ## TL;DR — Challenge Evaluation Card
 
 | Challenge Problem | Engineering Mechanism | Measured Proof | Live Status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **Backpressure** (~30 FPS capture vs ~2 FPS VLM) | Capacity-1 `LatestFrameMailbox` + raw-pixel hybrid diff before PNG encode | 30 FPS vs 2.2 FPS stress: **`45/50` dropped**, age p50 **`31.0 ms`**, lag p95 **`0` frames** (FIFO: `46` pending, `1,266.0 ms`) | ✅ Local capture `29.1 FPS` (`1366×768`) |
 | **UI movement during inference** | Exact `grounded_frame` propagation + fresh pre-click re-capture + bounds & semantic checks | Sim multi-seed (17 scenarios, 58 tasks): **`0/58` stale** vs **`33/58`** sequential; `finished_generations` latch stops vanish-button re-clicks | ✅ Persistent Win32 UIA: **`110 ms` warm** (`1,015 ms` cold) |
 | **Mid-sentence interruption** (`"Submit… actually Save"`) | Streaming partial intent parser + atomic `generation_id` + `CancellationToken` raced against SSE & retry backoff | Live Gemini cancel completes in **`0.156s`** total; superseded actions rejected in `infer_loop` and `execute_loop` | ⚠️ Live mic ASR (`vosk`/`sounddevice`) not yet live-run |
@@ -75,7 +75,7 @@ Full sequence diagrams, state machines, and trade-offs: [ARCHITECTURE.md](ARCHIT
 ### A. Simulated Headline, Multi-Seed & Fair Ablations ([results_voxframe.json](results_voxframe.json), `2026-12-23T11:35:04Z`)
 
 | Experiment (Simulated, Isolated Runs, Ground-Truth Scored) | Tasks | p50 | p95 | Stale Actions | Model Calls | Proxy Tokens |
-|---|---:|---:|---:|---:|---:|---:|
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Headline — Sequential baseline** (`benchmark_scenario`) | 4/4 | 0.864s | 1.069s | 3 | 11 | 14,960 |
 | **Headline — VoxFrame concurrent** (`conc_full`) | 4/4 | **0.241s** | **0.481s** | **0** | **7** | **8,660** (`−42.1%`) |
 | **Ablation — `seq_reval_early_noconfirm`** *(fair sequential disclosure)* | 4/4 | 0.395s | 0.615s | **0** | **7** | 8,680 |
@@ -89,14 +89,14 @@ Full sequence diagrams, state machines, and trade-offs: [ARCHITECTURE.md](ARCHIT
 ### B. Backpressure Stress (Simulated: 30 FPS Producer vs 2.2 FPS Consumer, 2.0s)
 
 | Buffer Strategy | Put / Pending | Dropped | Frame Age p50 | Frame Age Max | Frame-ID Lag p95 |
-|---|---:|---:|---:|---:|---:|
+| --- | ---: | ---: | ---: | ---: | ---: |
 | **Capacity-1 `LatestFrameMailbox`** | 50 put / 0 pending | **45** (`90%`) | **31.0 ms** | **32.0 ms** | **0 frames** |
 | **FIFO queue** | 46 pending at end | 0 | 1,266.0 ms | 2,078.0 ms | 46 frames |
 
 ### C. Real Local Windows Measurements (No Screenshots Uploaded)
 
 | Subsystem (Windows 10/11, Python 3.11.9, 8 cores, `1366×768`) | Cold | Warm p50 | Warm Mean | Throughput / Gain |
-|---|---:|---:|---:|---:|
+| --- | ---: | ---: | ---: | ---: |
 | Screen capture — `pillow-imagegrab`, always PNG | 94.0 ms | 47.0 ms | 49.2 ms | 20.3 FPS |
 | Screen capture — **cached PNG skip** (default path) | 78.0 ms | 31.0 ms | **34.4 ms** | **29.1 FPS** (`+43.3%`) |
 | Screen capture — raw pixel diff only | 46.0 ms | 31.0 ms | 32.85 ms | 30.4 FPS |
@@ -107,7 +107,7 @@ Full sequence diagrams, state machines, and trade-offs: [ARCHITECTURE.md](ARCHIT
 Zero private desktop screenshots were captured or uploaded; all probes used rendered synthetic PNGs from `voxframe/synthetic_ui.py`.
 
 | Probe Run | Artifact | Hits | Pixel Error (mean / max) | Warm Action-Token p50 (min–max) | Cancel | `prompt_tokens` | Key Finding |
-|---|---|---:|---:|---:|---:|---:|---|
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | **v1 Baseline** (native PNG) | [results_voxframe.json](results_voxframe.json) (`11:35:04Z`) | **5/5** | **0.2 px** / 1.0 px | **1.390s** (`1.078–1.735s`, `n=4`) | **0.156s** | 7,130 | Best remote latency; still **> 1.0s** |
 | **v2 Repeat** (native PNG) | [results_live_probe_v2.json](results_live_probe_v2.json) (`14:29:25Z`) | **5/5** | **0.2 px** / 1.0 px | 1.547s (`1.250–4.797s`, `n=4`) | **0.156s** | 7,130 | Shows remote API tail variance |
 | **v3 Opt Test** (`512px` JPEG q75, `max_tokens=256`) | [results_live_probe_v3.json](results_live_probe_v3.json) (`15:50:55Z`) | **4/5** | 4.35 px / 12.2 px | 4.531s (`2.844–5.453s`, `n=3`) | **0.156s** | 7,125 | **Negative result:** Run 1 truncated mid-JSON; ~0% token savings; accuracy regressed |
@@ -119,7 +119,7 @@ Zero private desktop screenshots were captured or uploaded; all probes used rend
 ### Benchmark Charts (Simulated / Synthetic Stress)
 
 | Headline Comparison | Ablation Study |
-|---|---|
+| --- | --- |
 | ![VoxFrame simulated headline comparison](charts/voxframe_comparison.png) | ![VoxFrame ablation study](charts/voxframe_ablation.png) |
 | **Latency Sensitivity Sweep (0.30s–1.50s)** | **Backpressure Lag (30 FPS vs 2.2 FPS)** |
 | ![VoxFrame latency sensitivity sweep](charts/voxframe_sensitivity.png) | ![VoxFrame backpressure stress](charts/voxframe_backpressure.png) |
@@ -131,7 +131,7 @@ Detailed methodology, confidence intervals, and full tables: [BENCHMARKS.md](BEN
 ## Real vs Simulated Capability Matrix
 
 | Component | Code Status | Verified Method | Exact Status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Four-loop concurrent engine + mailbox + gating | Implemented | `pytest` (52/52) + `voxframe_demo.py` | ✅ Verified |
 | Local Windows desktop capture (`pillow-imagegrab`) | Implemented | 20 warm frames on `1366×768` | ✅ Verified (`29.1 FPS`) |
 | Persistent Windows UIA (`win-uia`) | Implemented | Live query on Windows host + unit test | ✅ Verified (`110 ms` warm) |
@@ -199,7 +199,7 @@ python voxframe_benchmark.py --live-only --live-runs 5
 ### `voxframe_demo.py` flags
 
 | Flag | Default | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | `--real` | off | Run continuous desktop observation (dry-run default) |
 | `--real-model` | off | Enable live VLM API adapter in `--real` mode |
 | `--provider` | `None` | `auto\|openai\|gemini\|anthropic\|compatible\|mock` |
@@ -228,7 +228,7 @@ python voxframe_benchmark.py --live-only --live-runs 5
 ### `voxframe_benchmark.py` flags
 
 | Flag | Default | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | `--seeds` | `10` | Number of random scenarios in multi-seed aggregate |
 | `--capture-samples` | `20` | Warm local screen capture samples |
 | `--skip-capture` | off | Skip real local screen capture benchmark |
@@ -242,7 +242,7 @@ python voxframe_benchmark.py --live-only --live-runs 5
 ### Key `.env` variables (see `.env.example`)
 
 | Group | Variables & Defaults |
-|---|---|
+| --- | --- |
 | **VLM** | `VOXFRAME_MODEL_PROVIDER=auto`, `VOXFRAME_API_KEY`, `VOXFRAME_MODEL`, `VOXFRAME_BASE_URL`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `VOXFRAME_PROMPT_CACHE=auto`, `VOXFRAME_CONTEXT_DELTA=0`, `VOXFRAME_HTTP_TRANSPORT=auto`, `VOXFRAME_MODEL_TIMEOUT_S=10.0` |
 | **Resilience** | `VOXFRAME_MAX_RETRIES=2` (fallback: `VOXFRAME_MODEL_MAX_RETRIES`), `VOXFRAME_BASE_RETRY_DELAY=0.5`, `VOXFRAME_MAX_RETRY_DELAY=4.0`, `VOXFRAME_CB_THRESHOLD=5`, `VOXFRAME_CB_RESET_TIMEOUT=30.0` |
 | **Image / Tokens** *(opt-in)* | `VOXFRAME_MAX_IMAGE_DIM=0`, `VOXFRAME_JPEG_QUALITY=0`, `VOXFRAME_MAX_TOKENS=0` |
@@ -268,7 +268,7 @@ python voxframe_benchmark.py --live-only --live-runs 5
 `python -m pytest tests_voxframe -v` runs **52 automated tests** (`52/52` passing in ~26s; `ruff` clean):
 
 | Test Module | Tests | Coverage Highlights |
-|---|---:|---|
+| --- | ---: | --- |
 | [tests_voxframe/test_core_and_intent.py](tests_voxframe/test_core_and_intent.py) | 11 | Thread-safe capacity-1 mailbox, `CancellationToken` callbacks, partials/corrections, negation & prompt-injection guards, ambiguity refusal, stop/cancel commands |
 | [tests_voxframe/test_concurrency_and_races.py](tests_voxframe/test_concurrency_and_races.py) | 12 | 30 FPS backpressure, target move vs banner, stop/mind-change, simultaneous move+cancel with cancel-ignoring model, `finished_generations` vanish-button latch, stale pre-inference refresh without stalling, repeat commands, transient recovery, ground-truth scoring |
 | [tests_voxframe/test_model_and_executor.py](tests_voxframe/test_model_and_executor.py) | 19 | `raw_decode` preamble skip, Gemini `normalized_1000` + per-chunk usage dedupe, Anthropic `/v1/messages` + merged usage, image resize/JPEG/`max_tokens` rescaling, cancellable retry backoff, local HTTP loopback `httpx` reuse + `Retry-After`, circuit breaker open/half-open/close/reopen, occlusion + stuck-input release, `--live-only` default `--out` safety |
@@ -279,7 +279,7 @@ python voxframe_benchmark.py --live-only --live-runs 5
 ## Repository Map & Submission Deliverables
 
 | Path | Description |
-|---|---|
+| --- | --- |
 | `voxframe/` | Clean-room core package (16 modules: `agent.py`, `asr.py`, `bench_cli.py`, `config.py`, `demo_cli.py`, `elements.py`, `executor.py`, `intent.py`, `metrics.py`, `model.py`, `scenarios.py`, `screen.py`, `synthetic_ui.py`, `types.py`, `webrtc.py`, `__init__.py`) |
 | `voxframe_demo.py`, `voxframe_benchmark.py`, `test_ui_app.py` | CLI demo launcher, reproducible benchmark runner, and Tkinter target app for safe opt-in click testing |
 | `charts/` | 4 committed PNG plots (`voxframe_comparison.png`, `voxframe_ablation.png`, `voxframe_sensitivity.png`, `voxframe_backpressure.png`) |
@@ -312,4 +312,3 @@ python voxframe_benchmark.py --live-only --live-runs 5
 ## Licensing & Attribution
 
 - **[LICENSE](LICENSE) (MIT):** Applies **only** to the original VoxFrame AI implementation (`voxframe/`, `voxframe_demo.py`, `voxframe_benchmark.py`, `tests_voxframe/`, `*.md`, `*.docx`, `charts/`, `scripts/`).
-- **Quarantined reference repository:** This workspace was initially inspected alongside starter files from `https://github.com/minowau/scogo-computer-use-agent` (attributed to Jaswant Prabhas Jupalli, IIIT Bangalore), which had **no `LICENSE` file**. Those files are excluded via `.gitignore`, never redistributed in this repo, and credited transparently in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
