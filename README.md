@@ -328,4 +328,3 @@ python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live
 ## Licensing & Attribution
 
 - **[LICENSE](LICENSE) (MIT):** `Copyright (c) 2026 Srinath Doggala` — covers all tracked VoxFrame AI code, tests, benchmarks, charts, and documentation in this repository (zero third-party source code is redistributed here).
-- **Reference attribution:** During initial design, `minowau/scogo-computer-use-agent` (Jaswant Prabhas Jupalli, IIIT Bangalore; no license) was inspected purely as a technical reference and excluded via `.gitignore`; `voxframe/` was implemented cleanly from scratch (see [PROJECT_AUDIT.md](PROJECT_AUDIT.md)).

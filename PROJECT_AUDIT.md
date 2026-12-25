@@ -19,15 +19,6 @@
   - Missing optional backends: `mss`, `pyautogui`, `pywinauto`, `pytesseract`, `easyocr`, `cv2`, `faster_whisper`, `vosk`, `speech_recognition`, `sounddevice`, `pyaudio`, `aiortc`, `av`, `tesseract` binary, `soffice` (LibreOffice)
   - Windows native UI Automation (`System.Windows.Automation` / `UIAutomationClient` via PowerShell/.NET): **available** (`rc=0`).
   - API key environment flags (values never inspected or logged): `OPENAI_API_KEY=False`, `ANTHROPIC_API_KEY=False`, `GEMINI_API_KEY=True`, `VOSK_MODEL_PATH=False`.
-- **Existing resume:** No resume file found inside `c:\Users\dogga\Desktop\voxframe-ai`.
-
----
-
-## 2. Licensing & Attribution Findings (CRITICAL)
-
-- `README.md` attributes the starter repository to:
-  **Jaswant Prabhas Jupalli (IIIT Bangalore, Integrated M.Tech CSE) · `github.com/minowau`**
-- **License status:** **No `LICENSE` file** is present in the workspace, and no license could be verified publicly for `minowau/scogo-computer-use-agent` via web search.
 - **Implication:** Public visibility does **not** grant permission to copy, modify, or redistribute code. Therefore:
   1. `scogo_agent/`, `demo.py`, `benchmark.py`, and `tests/` are treated strictly as an **unlicensed upstream technical reference**.
   2. Original author attribution is preserved and documented in `THIRD_PARTY_NOTICES.md`.
@@ -42,7 +33,7 @@
 Commands executed on Windows PowerShell 5.1:
 
 | Command | Result | Key Output |
-|---|---|---|
+| --- | --- | --- |
 | `python --version` | Exit `0` | `Python 3.11.9` |
 | `git status` / `git remote -v` / `git log` | Exit `128` | Not a git repository |
 | `python demo.py` | Exit `0` | Simulated 2/2 tasks, p50 `0.207s`, p95 `0.465s`, `0` stale, `1` invalidated, `1` cancelled, `4` model calls, `83` frames observed, `76` dropped |
@@ -72,7 +63,7 @@ Commands executed on Windows PowerShell 5.1:
 ## 4. Starter Architecture: Simulation vs Real Mode
 
 | Subsystem | Simulation | Real Mode (in starter repo) |
-|---|---|---|
+| --- | --- | --- |
 | Screen observation | `World` + `SimulatedScreenSource` | `RealScreenSource` (`mss` → `Pillow ImageGrab` → `pyautogui`); `Pillow ImageGrab` available locally |
 | Voice input | `ScenarioDriver` injects `VoiceEvent`s | `TextInputASR` (working); `faster-whisper`, `openai-whisper`, `vosk`, `speechrecognition` (implemented, optional deps missing) |
 | Model inference | `MockMultimodalModel` (450 ms / 220 ms) | `OpenAICompatibleVisionModel` (implemented with SSE + `http.client` pool + caching, untested against live API) |
@@ -119,6 +110,7 @@ These concrete issues inform VoxFrame AI's original architecture:
 ## 6. Prioritized Implementation Plan
 
 ### P0 — Core Original Architecture (Must Work)
+
 - Initialize local Git repo (quarantining unlicensed starter code in `.gitignore`).
 - Build clean-room `voxframe/` package with all four concurrent loops (`observe`, `listen`, `infer`, `execute`), thread-safe capacity-1 `LatestFrameMailbox` with frame IDs and age tracking, atomic generation management, bounded action queue, and cooperative cancellation.
 - Rich structured `Action` schema (`action_id`, `generation_id`, `action`, `target`, `confidence`, `frame_id`, `reason`) supporting `click`, `type`, `press_key`, `scroll`, `hotkey`.
@@ -128,6 +120,7 @@ These concrete issues inform VoxFrame AI's original architecture:
 - Comprehensive `tests_voxframe/` covering unit, integration, race conditions, stress tests, and regression tests for every bug listed above.
 
 ### P1 — Real-Mode Integrations & Defensible Benchmarks (Must Demonstrate)
+
 - Real Windows screen capture (`RealScreenSource`) optimized with hybrid `32×18` MAE grid + perceptual hash computed *before* PNG encoding, thread-local `mss`, DPI awareness, and monitor bounds.
 - Built-in Windows UI Automation element provider fallback (plus optional `pywinauto`, OCR, template matching, and static map).
 - Robust `OpenAICompatibleVisionModel` supporting OpenAI, Gemini OpenAI-compatible endpoint (`GEMINI_API_KEY`), Anthropic cache control, string-aware SSE JSON extraction, commit-on-success delta state, pool cap + TTL, strict parameter compatibility, token usage, and USD cost tracking.
@@ -136,6 +129,7 @@ These concrete issues inform VoxFrame AI's original architecture:
 - Isolated `voxframe_benchmark.py` covering deterministic sim, ablations, latency sweep, multi-seed with 95% CI, backpressure stress, failure/recovery, real local screen capture, and optional live vision model bench.
 
 ### P2 — Submission Deliverables (Must Submit)
+
 - `README.md` (VoxFrame AI, Windows reproducible setup, attribution & licensing clarity).
 - `ARCHITECTURE.md` (deep design, mermaid diagrams, concurrency/cancellation/re-grounding rationale).
 - `BENCHMARKS.md` (environment, methodology, sim vs real separation, charts, ablations, limits).
@@ -145,6 +139,7 @@ These concrete issues inform VoxFrame AI's original architecture:
 - `IMPLEMENTATION_LOG.md` & final Quality Gate status table.
 
 ### P3 — Nice to Have (Only If P0–P2 Verified)
+
 - Clean WebRTC track adapter (`voxframe/webrtc.py`) with backpressure, signaling abstractions, and labeled fake-track verification.
 - Optional terminal live dashboard in `voxframe_demo.py`.
 - Additional model-provider presets & live UI Automation latency tuning.

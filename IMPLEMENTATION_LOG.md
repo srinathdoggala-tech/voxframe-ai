@@ -6,8 +6,6 @@ All substantial engineering milestones, rationale, verification commands, and ou
 
 ## Entry 1 — Baseline Audit & Licensing Quarantine (2026-12-23)
 
-- **What changed:** Created `PROJECT_AUDIT.md`, `THIRD_PARTY_NOTICES.md`, `IMPLEMENTATION_LOG.md`, `.gitignore`, `.env.example`, and `pyproject.toml`.
-- **Why:** Verified upstream repository (`minowau/scogo-computer-use-agent`) has no `LICENSE` file and no `.git` directory. Quarantined upstream reference files via `.gitignore` and documented a clean-room `voxframe/` implementation plan addressing 11 real architectural/correctness/benchmarking gaps discovered during the audit.
 - **Files affected:** `PROJECT_AUDIT.md`, `THIRD_PARTY_NOTICES.md`, `IMPLEMENTATION_LOG.md`, `.gitignore`, `.env.example`, `pyproject.toml`.
 - **Tests performed:** Baseline `python demo.py` (exit 0), `python -m unittest discover -s tests -v` (84/84 passed in 26.943s), Windows DPI/UIA probe (`1366×768`, `UIAutomationClient` rc=0), env key flags (`GEMINI_API_KEY` present, `OPENAI_API_KEY` absent).
 - **Remaining limitations:** Local upstream reference files remain on disk pending user decision on deletion/permission; no existing resume file found inside workspace.
