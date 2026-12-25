@@ -45,6 +45,11 @@ VoxFrame AI isolates **Observe**, **Listen**, **Infer**, and **Execute** into fo
 
 ## Architecture
 
+![VoxFrame AI four-loop concurrent architecture](charts/voxframe_architecture.png)
+
+<details>
+<summary>Mermaid source flowchart (searchable)</summary>
+
 ```mermaid
 flowchart LR
     SCR["Screen Source (Real / Sim / WebRTC)"] --> OBS["observe_loop (hybrid diff before PNG encode)"]
@@ -54,6 +59,8 @@ flowchart LR
     INF -->|"bounded action_queue (action, grounded_frame)"| EXE["execute_loop (SafeExecutor: fresh capture + receipt)"]
     EXE -->|"dry-run default or --execute opt-in"| OUT["OS Input / RecordingInput"]
 ```
+
+</details>
 
 ### Key Architectural Invariants
 
@@ -129,6 +136,12 @@ Runs the **full 4-loop `VoxFrameAgent`** with real live `gemini-3.5-flash-lite` 
 | `ui_shift_ncc_reground` (`Submit` shifts `(-160, -35)` px mid-flight) | ✅ | **`regrounded_actions=1`** purely from pixels via 2D FFT NCC → `(581, 433)` vs GT `(582, 433)` (**`1.0 px`** error) |
 
 *Honest trade-off:* `--fast-gemini` achieves **10/10 hit-box accuracy**, **all-10 p50 `0.953s` (`0.641s` best, `0.844s` warmed cold start)**, and **`−71.9%` input / `−86.9%` output tokens**. Small sample size (`n=10`, `n=9` warm) gives a warm 95% CI of **`3.269 ± 2.078s`** because remote Gemini API jitter produced `5.234s`, `5.406s`, and `10.047s` tail spikes (prior un-warmed `n=10` run hit `0.968s` warm p50 / `1.593s` max / `3.031s` cold).
+
+### Live Visual Evidence (Real `gemini-3.5-flash-lite`, Privacy-Safe Synthetic UI)
+
+![Same-model live Gemini latency spread and token reduction](charts/voxframe_live_gemini_ladder.png)
+
+![Real 4-loop live-Gemini E2E 3/3 execution flows](charts/voxframe_live_e2e_flows.png)
 
 ### Benchmark Charts (Simulated / Synthetic Stress)
 
@@ -306,11 +319,12 @@ python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live
 | `voxframe/` | Clean-room core package (17 modules: `agent.py`, `anchor.py`, `asr.py`, `bench_cli.py`, `config.py`, `demo_cli.py`, `elements.py`, `executor.py`, `intent.py`, `metrics.py`, `model.py`, `scenarios.py`, `screen.py`, `synthetic_ui.py`, `types.py`, `webrtc.py`, `__init__.py`) |
 | `voxframe_demo.py`, `voxframe_benchmark.py`, `test_ui_app.py` | CLI demo launcher, benchmark runner, and Tkinter target app for safe opt-in click testing |
 | `demo_agent_click.py`, `demo_physical_click.py`, `click_log.json`, `demo.webm` | Full agent-loop click demo (`--mock` or `--live-model`), standalone `pyautogui` smoke script, recorded `"Save"` click log, and 8s screen recording |
-| `charts/` | 4 committed PNG plots (`voxframe_comparison.png`, `voxframe_ablation.png`, `voxframe_sensitivity.png`, `voxframe_backpressure.png`) |
+| `charts/` | 7 committed PNG figures (`voxframe_architecture.png`, `voxframe_live_gemini_ladder.png`, `voxframe_live_e2e_flows.png`, `voxframe_comparison.png`, `voxframe_ablation.png`, `voxframe_sensitivity.png`, `voxframe_backpressure.png`) |
+| `scripts/` | Reproducible generators: `build_doc_diagrams.py` (3 architecture/live PNGs) and `build_challenges_docx.py` (Word report) |
 | `results_voxframe.json`, `results_live_e2e_synthetic.json`, `results_live_fast_gemini.json`, `results_live_probe_v2.json`, `results_live_probe_v3.json`, `final_latency.json`, `ollama_latency.json` | Full suite + live 4-loop E2E (`3/3`) + warmed native Gemini DSL (`10/10`) + historical/negative probes |
 | [ARCHITECTURE.md](ARCHITECTURE.md) · [BENCHMARKS.md](BENCHMARKS.md) | Deep design, Mermaid diagrams, methodology, ablations, CIs |
 | [FINAL_SUBMISSION_REPORT.md](FINAL_SUBMISSION_REPORT.md) · [PROJECT_AUDIT.md](PROJECT_AUDIT.md) · [IMPLEMENTATION_LOG.md](IMPLEMENTATION_LOG.md) | Audit history, engineering changelog, and submission status |
-| [DEMO_SCRIPT.md](DEMO_SCRIPT.md) · [CHALLENGES_AND_SOLUTIONS.docx](CHALLENGES_AND_SOLUTIONS.docx) | Walkthrough script and formatted Word report with embedded benchmark figures |
+| [DEMO_SCRIPT.md](DEMO_SCRIPT.md) · [CHALLENGES_AND_SOLUTIONS.docx](CHALLENGES_AND_SOLUTIONS.docx) | Walkthrough script and executive Word report (15 challenges, 7 embedded figures) |
 | [LICENSE](LICENSE) | MIT license covering all original VoxFrame AI code in this repository |
 
 ---
