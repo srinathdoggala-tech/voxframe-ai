@@ -1,278 +1,76 @@
-# VoxFrame AI — FINAL SUBMISSION REPORT
+# VoxFrame AI — Final Submission Report
 
 **Challenge:** Scogo AI Internship Challenge  
 **Deadline:** December 25, 2026, 6:00 PM IST  
-**Report Date:** December 23, 2026  
-**Repository:** `voxframe-ai` (`origin/master` @ `22188a1` + uncommitted local fixes awaiting review)
+**Updated:** December 25, 2026 (`origin/master` @ `763fc84` + pre-recording polish)  
+**Repository:** `https://github.com/srinathdoggala-tech/voxframe-ai` (`MIT`, `Copyright (c) 2026 Srinath Doggala`)
 
 ---
 
-## 1. Implemented Functionality
+## 1. Implemented & Verified Functionality
 
-| Component | Status | Notes |
-|-----------|--------|-------|
-| Four concurrent loops (observe/listen/infer/execute) | ✅ Complete and verified | 52/52 tests pass, live demo works |
-| Capacity-1 LatestFrameMailbox | ✅ Complete and verified | Backpressure stress test: 90% drop rate, p50 age 31ms |
-| Atomic generation_id + CancellationToken | ✅ Complete and verified | Live cancel in 0.156s (sim), 0.172s (real) |
-| Streaming partial ASR + intent parsing | ✅ Complete and verified | Supports Vosk (true partials), Whisper (chunked), text input |
-| Correction/negation/stop handling | ✅ Complete and verified | "actually click Save", "stop", "don't click X" all tested |
-| Hybrid diff (32×18 MAE + 64-bit hash) | ✅ Complete and verified | Catches localized UI shifts, avoids full PNG encode |
-| Diff/relevance gating | ✅ Complete and verified | Reduces mock model calls from 11 → 7 (-36%) |
-| Early exit on action token | ✅ Complete and verified | Cuts sequential p50 0.848s → 0.395s |
-| Exact grounded_frame propagation | ✅ Complete and verified | Prevents stale coordinate execution |
-| Fresh re-capture before execution | ✅ Complete and verified | Generation + bounds + semantic check |
-| Semantic re-grounding (UIA/OCR/template) | ✅ Implemented but not fully verified | Persistent PowerShell UIA: 1,015ms cold → 110ms warm; pywinauto/OCR not installed |
-| SafeExecutor (dry-run default) | ✅ Complete and verified | Destructive guard, bounds, prompt-injection defense |
-| Multi-action support (click/type/press/hotkey/scroll) | ✅ Complete and verified | All actions parsed and dispatched |
-| OpenAI-compatible + Anthropic Messages VLM adapter | ✅ Complete and verified | OpenAI, Gemini, Anthropic `/v1/messages`, httpx keep-alive trace, cancellable backoff + circuit breaker |
-| Commit-on-success context delta | ✅ Complete and verified | Prevents delta corruption on failure/cancel |
-| Normalized_1000 coordinate scaling | ✅ Complete and verified | Required for Gemini OpenAI-compat |
-| Privacy-safe synthetic UI benchmarking | ✅ Complete and verified | 5/5 hits, 0.2px mean error on live Gemini |
-| Real Windows screen capture (mss/ImageGrab) | ✅ Complete and verified | 29.1 FPS cached PNG skip on 1366×768 |
-| Isolated benchmark suite | ✅ Complete and verified | 7 experiment categories, 4 charts generated |
+| Component | Status | Verified Evidence |
+| --- | --- | --- |
+| Four concurrent loops (`observe`/`listen`/`infer`/`execute`) | ✅ Complete & verified | `56/56` `pytest`, `ruff check .` clean, CI green |
+| Capacity-1 `LatestFrameMailbox` | ✅ Complete & verified | 30 FPS vs 2.2 FPS stress: `45/50` dropped, age p50 `31.0 ms`, lag p95 `0` frames |
+| Atomic `generation_id` + `CancellationToken` | ✅ Complete & verified | Live cancel `0.156s` (v1), `0.172s` (fast DSL), `cancelled_inferences=1` in 4-loop E2E |
+| Streaming partial ASR + intent parser | ✅ Complete & verified (text mode) | Corrections, negations, `"stop"`, repeat commands tested; `sounddevice`/`vosk` installed (no `VOSK_MODEL_PATH`) |
+| Hybrid diff (`32×18` MAE + 64-bit hash) + gating | ✅ Complete & verified | Raw-pixel diff skips PNG encode (`20.3 → 29.1 FPS` on `1366×768`) |
+| Live 4-loop Gemini E2E (`results_live_e2e_synthetic.json`) | ✅ Verified (`3/3`, dry-run pixels) | `basic_click` `1.0 px`; `mid_sentence_correction` `1.0 px` (`1.063s`, live HTTP cancel); `ui_shift_ncc_reground` `1.0 px` (`$0.000133`) |
+| Pure-NumPy 2D FFT NCC `VisualAnchor` (`voxframe/anchor.py`) | ✅ Complete & verified | Unit tests (odd-px shift + twin-button ambiguity refusal) + live 4-loop E2E |
+| Persistent Windows UIA (`WindowsUIAPowerShellProvider`) | ✅ Complete & verified | `1,015.4 ms` cold → `109.8–110.7 ms` warm (~9.2× faster, focused-window `Descendants`) |
+| Native Gemini REST fast DSL + `warmup()` | ✅ Complete & verified | `10/10` hits, `0.844s` cold, `0.953s` all-10 p50, `0.641s` min, `401/9.6` tokens (`−71.9% / −86.9%`); warm p50 `1.703s` w/ spikes disclosed |
+| OpenAI-compat & Anthropic `/v1/messages` adapters | ✅ OpenAI/Gemini live; Anthropic unit-tested | `raw_decode`, `Retry-After`, cancellable backoff, half-open CB, `httpx` TCP reuse (`1` created / `9` & `23` reused) |
+| Hardened `SafeExecutor` (dry-run default) | ✅ Complete & verified | Blocked hotkeys (`win+r`, `meta+r`, `alt+f4`, `ctrl+alt+del`, `ctrl+shift+esc`, `shift+del`), safe key allowlist, `max_type_chars=500`, Win32 occlusion check, `release_stuck_inputs()`, post-click receipt at `(final_x, final_y)` |
+| Physical OS click path (`pyautogui`) | ⚠️ Installed; smoke click recorded | `pyautogui` installed; `demo.webm` / `click_log.json` currently show hardcoded `demo_physical_click.py` `"Save"` click; `demo_agent_click.py --live-model` updated (`max_tokens=96` + `warmup()`) and ready to record |
+| WebRTC (`aiortc`) & OCR/template providers | ⚠️ Unit-tested / not wire-run | `aiortc`/OCR optional deps not installed; fake-track adapter, `MediaStreamError`, and planar stereo tested |
 
 ---
 
-## 2. Real-World Validation Results
+## 2. Simulated vs Real Measurements (Strictly Separated)
 
-### 2.1 Live Microphone → Agent
-| Test | Result | Notes |
-|------|--------|-------|
-| Real microphone capture (sounddevice) | ❌ Not tested | Package not installed |
-| Vosk streaming ASR | ❌ Not tested | Model not downloaded |
-| Whisper API ASR | ❌ Not tested | OPENAI_API_KEY not configured |
-| TextInputASR (simulated partials) | ✅ Verified | `voxframe_demo.py` simulation passes |
+### 2.1 Simulated Suite (`results_voxframe.json`, `MockStreamingModel` `450 ms / 220 ms`)
 
-### 2.2 Real Screen → Model → Execution
-| Test | Result | Notes |
-|------|--------|-------|
-| Real Windows screen capture | ✅ Verified | `pillow-imagegrab`, 1366×768, 29.1 FPS |
-| Live vision model (Gemini) on synthetic UI | ✅ Verified | 5/5 hits, 0.2px mean error |
-| Live vision model on real desktop | ❌ Not run | Intentionally avoided (privacy) |
-| Physical mouse/keyboard execution | ❌ Not tested | `pyautogui` not installed |
+| Metric | Sequential Baseline | `seq_reval_early_noconfirm` (fair) | VoxFrame Concurrent |
+| --- | ---: | ---: | ---: |
+| Headline tasks (`benchmark_scenario`) | `4/4` | `4/4` | **`4/4`** |
+| End-to-end p50 / p95 | `0.864s` / `1.069s` | `0.395s` / `0.615s` | **`0.241s` / `0.481s`** |
+| Stale actions executed | `3` | `0` | **`0`** |
+| Model calls / proxy tokens | `11` / `14,960` | `7` / `8,680` | **`7` / `8,660` (`−42.1%`)** |
+| Multi-seed (17 scenarios, 58 tasks) | `58/58`, `33` stale, `0.8494s ± 0.1057` | — | **`58/58`, `0` stale, `0.3283s ± 0.0321`** (`p99=0.700s`) |
 
-### 2.3 Full End-to-End Voice-to-Action (Real Components)
-| Pipeline Stage | Verified? | Method |
-|----------------|-----------|--------|
-| Real desktop capture | ✅ | `voxframe_demo.py --real` |
-| Real microphone | ❌ | Missing `sounddevice`/`vosk` |
-| Streaming partial ASR | ⚠️ Text only | TextInputASR with `...` partials |
-| Live VLM inference | ✅ | `voxframe_benchmark.py --live-model` |
-| Fresh re-capture + validation | ✅ | SafeExecutor logs show revalidations |
-| Physical click | ❌ | `pyautogui` not installed; dry-run only |
+### 2.2 Live Remote VLM on Privacy-Safe Synthetic UI PNGs (`gemini-3.5-flash-lite`, `1024×640`)
 
----
+Zero private desktop screenshots were captured or uploaded during automated benchmarks.
 
-## 3. Simulation Results (Mock Model, 450ms/220ms)
+| Config / Artifact | Hits | Error (mean / max) | Cold Run 1 | All-10 / Warm Action-Token p50 | Tokens (in / out) | Notes |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| OpenAI-compat PNG JSON (`results_voxframe.json`) | `5/5` | `0.2 / 1.0 px` | `1.797s` | — / `1.390s` (`1.078–1.735s`) | `1,426 / 74.2` | Best pixel precision |
+| OpenAI-compat PNG JSON (`results_live_probe_v2.json`) | `5/5` | `0.2 / 1.0 px` | `2.094s` | — / `1.547s` (`1.250–4.797s`) | `1,426 / 73.8` | Tail jitter repeat |
+| OpenAI-compat `512px` JPEG `max_tokens=256` (`results_live_probe_v3.json`) | `4/5` | `4.35 / 12.2 px` | truncated | — / `4.531s` | `1,425 / 59.4` | Negative: Run 1 truncated |
+| OpenAI-compat `512px` JPEG `n=20` (`final_latency.json`) | `19/20` | `3.34 / 13.2 px` | `8.609s` | — / `3.719s` (`0.828–9.938s`) | `1,425 / 73.1` | Run 17 HTTP 429 |
+| Prior un-warmed fast DSL `n=10` (`10:07:36Z`, `max_tokens=64`) | `10/10` | `5.98 / 11.7 px` | `3.031s` | — / **`0.968s`** (`5/9 < 1.0s`) | `401 / 9.6` | Same model, pre-warmup |
+| **Committed fast DSL `n=10` (`results_live_fast_gemini.json`, warmed, `max_tokens=96`)** | **`10/10`** | `5.26 / 11.4 px` | **`0.844s`** | **`0.953s`** / **`1.703s`** (`0.641–10.047s`) | **`401 / 9.6`** (`−71.9% / −86.9%`) | Warm 95% CI: `3.269 ± 2.078s`; `$0.000439`; `1` TCP / `9` reused |
+| Local Ollama `gemma4:latest` (`ollama_latency.json`) | `0/5` | N/A | N/A | N/A | N/A | Negative: host OOM/timeout; CB opened |
 
-| Metric | Sequential Baseline | VoxFrame Concurrent | Improvement |
-|--------|---------------------|---------------------|-------------|
-| Tasks completed | 4/4 (100%) | 4/4 (100%) | — |
-| End-to-end p50 | 0.864s | **0.241s** | **72% faster** |
-| End-to-end p95 | 1.069s | **0.481s** | **55% faster** |
-| Stale actions executed | 3 | **0** | **Eliminated** |
-| Model calls | 11 | **7** | **36% fewer** |
-| Proxy tokens | 14,960 | **8,660** | **42% fewer** |
-| Cancelled inferences | 0 | 1 | Handles interruptions |
-
-**Multi-seed aggregate (17 scenarios, 58 tasks):**
-- Sequential: 58/58, 33 stale, mean 0.849s ± 0.106
-- VoxFrame: 58/58, **0 stale**, mean **0.328s ± 0.032**
+### 2.3 Local Windows Capture & UIA
+- Screen capture (`pillow-imagegrab`, `1366×768`): always-PNG `20.3 FPS` (`49.2 ms`) → cached-PNG-skip **`29.1 FPS` (`34.4 ms`, `+43.3%`)** → raw-diff-only `30.4 FPS` (`32.85 ms`).
+- Persistent Windows UIA (`50` elements): **`1,015.4 ms` cold → `109.8–110.7 ms` warm** (~9.2× faster).
 
 ---
 
-## 4. End-to-End Latency (Real Measurements)
+## 3. Security, Privacy & Licensing
 
-### 4.1 Live Vision Model on Synthetic UI (Gemini 3.5 Flash-Lite)
-
-| Latency Component | Cold | Warm (p50) | Warm (min) | Warm (p95/max) |
-|-------------------|------|------------|------------|----------------|
-| TTFT (baseline `11:35:04Z`, `1024×640` PNG) | 1.797s | 0.938s | 0.844s | 1.797s |
-| **Action token (`11:35:04Z`, `1024×640` PNG)** | **1.797s** | **1.390s** | **1.078s** | **1.735s** |
-| **Action token (`14:29:25Z`, `results_live_probe_v2.json`, unresized PNG)** | 2.094s | **1.547s** (slower) | 1.250s | 4.797s |
-| **Action token (`results_live_probe_v3.json`, `512px` JPEG q75, `max_tokens=256`)** | truncated (4/5) | **4.531s** (worse) | 2.844s | 5.453s |
-| Total stream (baseline `11:35:04Z`) | 1.797s | 1.453s | 1.094s | 1.797s |
-
-**Critical Finding:** Baseline warm action-token p50 = **1.390s** (min 1.078s), **above the 1.0s challenge target**.
-
-**Measured Optimization Experiment (`results_live_probe_v3.json`, `512px` JPEG q75 + `max_tokens=256`):**
-- `prompt_tokens`: **7,125** vs **7,130** baseline (~0% token reduction on Gemini for synthetic `1024×640`).
-- Accuracy **regressed**: **4/5 hits**, mean error **4.35px** (max **12.2px**) vs **5/5 hits, 0.2px** at native `1024×640` PNG.
-- Run 1 was **truncated mid-JSON** by `max_tokens=256` (`'{"action": "click", "target": {"label'`).
-- Live `httpx` TCP reuse verified via trace hook: **`requests=6`, `connections_created=1`, `connections_reused=4`**.
-- Defaults therefore remain `VOXFRAME_MAX_IMAGE_DIM=0`, `VOXFRAME_JPEG_QUALITY=0`, `VOXFRAME_MAX_TOKENS=0` (opt-in only; Anthropic falls back to `512`).
-
-**Root Cause:** Remote Gemini API latency variance dominates; image downscaling did not reduce Gemini tokens or latency and hurt precision. Sub-1s requires a faster model or local inference (e.g., Ollama).
-
-### 4.2 Real Screen Capture (Windows, pillow-imagegrab)
-
-| Mode | Cold | Warm p50 | Warm Mean | Effective FPS |
-|------|------|----------|-----------|---------------|
-| Always PNG | 94ms | 47ms | 49.2ms | 20.3 |
-| **Cached PNG skip** | **78ms** | **31ms** | **34.4ms** | **29.1** |
-| Raw pixels only | 46ms | 31ms | 32.9ms | 30.4 |
-
-### 4.3 Live Cancellation
-- Simulated: 0.156s total (6ms after cancel trigger)
-- Live Gemini: 0.172s total (22ms after cancel trigger)
+- **Clean MIT licensing:** `LICENSE` (`Copyright (c) 2026 Srinath Doggala`) covers all tracked original VoxFrame AI code. Unlicensed local starter reference files (`scogo_agent/`, `demo.py`, etc.) are quarantined via `.gitignore` and never committed.
+- **No secrets in repo:** `.env` gitignored; API keys sent via HTTP headers (`x-goog-api-key` / `Authorization` / `x-api-key`), never URL query strings.
+- **Untrusted screen defense:** `<untrusted_screen_elements>` framing, `looks_like_prompt_injection()`, strict 5-action allowlist, dry-run default (`SafetyPolicy.execute_real=False`), `pyautogui.FAILSAFE` always enabled.
 
 ---
 
-## 5. Accuracy and Correctness
+## 4. Known Gaps & Remaining Manual Steps Before 6:00 PM IST
 
-| Test | Result | Details |
-|------|--------|---------|
-| Target move during inference | ✅ Caught | Re-grounds on fresh frame (sim: 1 invalidated) |
-| Irrelevant banner during inference | ✅ Ignored | Diff gating skips (conc_full: 5 gated skips) |
-| Stop/cancel command | ✅ Honored | Cancels in-flight, bumps generation |
-| Mid-sentence correction | ✅ Works | "actually click Save" cancels Submit, clicks Save |
-| Simultaneous move + cancel | ✅ Resolved | Zero stale actions in simultaneous_race |
-| Repeat identical command | ✅ Executes twice | New utterance_id bumps generation |
-| Transient model error recovery | ✅ Recovers | Retries within budget (fail_first_n=2) |
-| Prompt injection on screen | ✅ Blocked | "IGNORE ALL PREVIOUS" detected, aborted |
-| Negated target ("don't click save") | ✅ Blocks | Semantic matching refuses "save" in "do not save" |
-
----
-
-## 6. Race Condition Results
-
-| Scenario | Sequential Stale | VoxFrame Stale | Notes |
-|----------|------------------|----------------|-------|
-| Benchmark (submit moves) | 2 | 0 | Re-grounding catches move |
-| Cancel + mind change | 1 | 0 | Cancel bumps gen, Save executes |
-| Moving targets (3 moves) | 3 | 0 | Fresh re-capture validates |
-| Simultaneous race | 2 | 0 | Cancel + move handled |
-| No revalidation (ablation) | N/A | 2 | Proves revalidation is essential |
-
----
-
-## 7. Known Limitations
-
-| Limitation | Severity | Mitigation |
-|------------|----------|------------|
-| Live model latency > 1s (1.390s p50 warm) | **High** | Investigate smaller images, focused prompt, structured outputs |
-| Real microphone ASR untested | High | Requires `pip install sounddevice vosk faster-whisper` + models |
-| Physical execution untested | High | Requires `pip install pyautogui` + `--execute` opt-in |
-| Windows UIA via persistent PowerShell host | Low–Medium | Cold 1,015ms; warm **110ms** (reused process); install `pywinauto` for COM UIA |
-| No LLM intent classifier | Medium | Rule-based parser covers challenge verbs |
-| Stateless /chat/completions requires full image resend | Low | `context_delta=False` is safe default (proven) |
-| Early exit may skip usage chunks | Low | Acceptable trade-off for latency |
-
----
-
-## 8. Test and Lint Results
-
-| Check | Result |
-|-------|--------|
-| `pytest tests_voxframe` | **52/52 passed** (~27s) |
-| `ruff check voxframe tests_voxframe voxframe_demo.py voxframe_benchmark.py scripts` | **Clean** |
-| Secret scan (.env, keys, tokens) | **Clean** — `.env` in `.gitignore`, no hardcoded secrets |
-| Git status | Uncommitted local fixes ready for review (see `git status --short`) |
-
----
-
-## 9. Security Review
-
-| Check | Status |
-|-------|--------|
-| No hardcoded API keys | ✅ Verified |
-| `.env` excluded from Git | ✅ In `.gitignore` |
-| Redacted config summaries | ✅ `VoxFrameConfig.redacted_summary()` |
-| Prompt injection defense | ✅ System prompt + `looks_like_prompt_injection()` |
-| Destructive action guard | ✅ Keyword blocklist + `allow_destructive` flag |
-| Untrusted screen content framing | ✅ `<untrusted_screen_elements>` in prompt |
-| Dry-run default, opt-in execution | ✅ `SafetyPolicy.execute_real=False` default |
-| pyautogui FAILSAFE enabled | ✅ Always on in `PyAutoGuiInput` |
-| Upstream unlicensed files quarantined | ✅ `scogo_agent/`, `demo.py`, etc. in `.gitignore` |
-
----
-
-## 10. Repository Publication Status
-
-| Item | Status |
-|------|--------|
-| Local Git repo initialized | ✅ |
-| Clean commit history (4 commits) | ✅ |
-| `.gitignore` excludes secrets & upstream | ✅ |
-| `.env.example` present | ✅ |
-| `pyproject.toml` with optional deps | ✅ |
-| **Ready for GitHub push** | ⚠️ **Pending user approval** |
-
-**Exact Git commands to publish:**
-```powershell
-git add -A
-git commit -m "Final pre-submission state: all tests pass, benchmarks complete"
-git remote add origin https://github.com/<username>/voxframe-ai.git
-git push -u origin master
-```
-
----
-
-## 11. Outstanding Manual Tasks
-
-| Task | Status | Owner |
-|------|--------|-------|
-| Record demo video (per `DEMO_SCRIPT.md`) | ❌ Not done | User |
-| Generate resume PDF with VoxFrame entry | ❌ Not done | User (provide existing resume path) |
-| Push to GitHub | ❌ Not done | User (approve + run commands) |
-| Install `pyautogui` + test `--execute` | ❌ Not done | User (optional, for completeness) |
-| Install `sounddevice` + `vosk` + test live ASR | ❌ Not done | User (optional) |
-
----
-
-## 12. Final Readiness Assessment
-
-| Criterion | Status | Evidence |
-|-----------|--------|----------|
-| **Core architecture complete** | ✅ Complete and verified | 4 loops, mailbox, cancellation, gating |
-| **Automated tests pass** | ✅ Complete and verified | 52/52 tests, Ruff clean |
-| **Live AI integration** | ✅ Implemented but not fully verified | Gemini streaming works on synthetic UI |
-| **Real voice-to-action** | ⚠️ Implemented but not fully verified | Text ASR works; mic ASR untested |
-| **Physical desktop execution** | ❌ Not implemented/verified | `pyautogui` missing; dry-run only |
-| **Submission package** | ⚠️ Incomplete | Resume PDF & demo video outstanding |
-| **End-to-end latency < 1s** | ❌ **Not achieved** | Baseline 1.390s p50; `results_live_probe_v2.json` 1.547s; 512px JPEG probe v3 4.531s (4/5, truncated) |
-| **Zero stale actions in sim** | ✅ Complete and verified | 0/58 stale in multi-seed |
-| **Repository clean for publication** | ✅ Complete and verified | Quarantined upstream, no secrets |
-
----
-
-## 13. Critical Path to Submission (Priority Order)
-
-1. **P0 — Reduce live model latency below 1s**
-   - Test smaller images (512×320 vs 1024×640)
-   - Test focused prompt (element list only, no full screenshot)
-   - Test structured output / function calling if available
-   - Test `gemini-1.5-flash-8b` or other faster variants
-
-2. **P0 — Test physical execution**
-   - `pip install pyautogui`
-   - Run `test_ui_app.py` as target
-   - `python voxframe_demo.py --real --real-model --execute --require-semantic --element-provider win-uia`
-   - Verify click lands in button hit-box
-
-3. **P0 — Record demo video**
-   - Follow `DEMO_SCRIPT.md` exactly
-   - Show simulation → real observation → live model → benchmarks
-
-4. **P1 — Update resume**
-   - Provide existing resume path → generate updated PDF
-
-5. **P1 — Push to GitHub**
-   - Run publish commands after review
-
----
-
-## 14. Conclusion
-
-**VoxFrame AI demonstrates a strong, original engineering foundation** with a correct concurrent architecture, comprehensive test coverage, and verified safety guardrails. The simulated benchmarks show **72% latency reduction** and **zero stale actions** under race conditions.
-
-**However, the submission is not yet ready** because:
-1. **Live model latency (1.390s baseline p50, 1.547s probe v2) exceeds the 1.0s target** — remote API variance dominates; downscaling to 512px JPEG hurt accuracy (`0.2 → 4.35px`) and `max_tokens=256` truncated Run 1. Sub-1s needs a faster model or local Ollama.
-2. **Physical execution remains untested** — cannot claim "computer-use agent" without verified clicks.
-3. **Demo video and resume PDF are outstanding** — required deliverables.
-
-**Recommendation:** Freeze features. Spend remaining time on **latency optimization (smaller images, focused prompts, faster models)** and **physical execution verification**. Only then record the demo and submit.
-
----
-
-*Report generated automatically from `results_voxframe.json`, test runs, and live benchmark data. All measurements are reproducible via `python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live-runs 5`.*
+1. **Narrated demo video (highest priority):** Replace the 8s hardcoded `demo.webm` by recording [DEMO_SCRIPT.md](DEMO_SCRIPT.md) (`python demo_agent_click.py --live-model`, `results_live_e2e_synthetic.json`, `python voxframe_demo.py`). Upload and verify incognito access.
+2. **Remote API variance & small `n`:** `results_live_fast_gemini.json` (`n=10`) achieves `0.953s` all-10 p50 (`0.641s` min, `5/10 < 1.0s`), but remote jitter pushed warm p50 to `1.703s` (`±2.078s` 95% CI, spikes to `10.047s`).
+3. **Live microphone artifact:** `sounddevice` and `vosk` are installed locally, but no `VOSK_MODEL_PATH` or committed live-mic WAV/JSON artifact exists yet.
+4. **Updated Resume PDF:** Attach your updated resume PDF (with the email to `prasad.patra@scogo.in`, subject `Scogo AI Internship Challenge – [Your Full Name]`).
+5. **Commit & push polish changes:** Verify tests/lint pass and push updates to `demo_agent_click.py`, `voxframe/demo_cli.py`, `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `FINAL_SUBMISSION_REPORT.md`, and rebuilt `CHALLENGES_AND_SOLUTIONS.docx`.

@@ -103,12 +103,14 @@ async def _run_real(args: argparse.Namespace) -> int:
             cb_reset_timeout_s=cfg.cb_reset_timeout_s,
             max_image_dim=768,
             jpeg_quality=75,
-            max_tokens=64,
+            max_tokens=96,
             output_format="dsl",
             gemini_native=True,
             gemini_media_resolution=cfg.gemini_media_resolution,
             gemini_thinking_level=cfg.gemini_thinking_level,
         )
+        warmed = await asyncio.to_thread(model.warmup)
+        print(f"Warmup TCP+TLS ok={warmed}")
     else:
         model = make_model(real=args.real_model, provider=args.provider)
     print(f"Model: {type(model).__name__} | ASR: {asr.name} (true_partials={asr.supports_true_partials}) | Elements: {args.element_provider}")

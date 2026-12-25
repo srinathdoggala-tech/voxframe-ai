@@ -7,7 +7,7 @@
 ![Tests: 56/56 passing](https://img.shields.io/badge/tests-56%2F56%20passing-16a34a)
 ![Lint: ruff clean](https://img.shields.io/badge/lint-ruff%20clean-16a34a)
 ![Live 4-Loop E2E: 3/3](https://img.shields.io/badge/live%204--loop%20E2E-3%2F3%20passed-16a34a)
-![Live Gemini DSL p50: 0.953s](https://img.shields.io/badge/live%20Gemini%20DSL%20p50-0.953s-16a34a)
+![Live Gemini DSL p50: 0.953s all-10 | 1.703s warm](https://img.shields.io/badge/Gemini%20DSL%20p50-0.953s%20all--10%20%7C%201.703s%20warm-d97706)
 ![License: MIT (original code)](https://img.shields.io/badge/license-MIT%20(original%20code)-blue)
 ![Mode: dry-run default](https://img.shields.io/badge/execution-dry--run%20default-d97706)
 
@@ -128,7 +128,7 @@ Runs the **full 4-loop `VoxFrameAgent`** with real live `gemini-3.5-flash-lite` 
 | `mid_sentence_correction` (`"click Submit..." → "actually click Save"`) | ✅ | **`cancelled_inferences=1`**, **`stale_submit_blocked=true`**, clicked only `Save` at `(512, 469)` (**`1.0 px`**, `1.063s` E2E) |
 | `ui_shift_ncc_reground` (`Submit` shifts `(-160, -35)` px mid-flight) | ✅ | **`regrounded_actions=1`** purely from pixels via 2D FFT NCC → `(581, 433)` vs GT `(582, 433)` (**`1.0 px`** error) |
 
-*Honest trade-off:* `--fast-gemini` achieves **10/10 hit-box accuracy**, **all-10 p50 `0.953s` (`0.641s` best, `0.844s` warmed cold start)**, and **`−71.9%` input / `−86.9%` output tokens**, though remote Gemini API jitter still causes occasional `3–10s` tail spikes (prior un-warmed `n=10` run hit `0.968s` warm p50 / `1.593s` max).
+*Honest trade-off:* `--fast-gemini` achieves **10/10 hit-box accuracy**, **all-10 p50 `0.953s` (`0.641s` best, `0.844s` warmed cold start)**, and **`−71.9%` input / `−86.9%` output tokens**. Small sample size (`n=10`, `n=9` warm) gives a warm 95% CI of **`3.269 ± 2.078s`** because remote Gemini API jitter produced `5.234s`, `5.406s`, and `10.047s` tail spikes (prior un-warmed `n=10` run hit `0.968s` warm p50 / `1.593s` max / `3.031s` cold).
 
 ### Benchmark Charts (Simulated / Synthetic Stress)
 
@@ -317,8 +317,8 @@ python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live
 
 ## Honest Status & Known Limitations
 
-1. **Remote API tail latency:** `--fast-gemini` hits **`0.968s` warm p50** (`5/9 < 1.0s`, min `0.719s`, `10/10` hits), but network jitter still produces occasional `1.2–1.6s` warm calls (`3.031s` cold).
-2. **Real-world hardware paths still pending full video proof:** `demo_agent_click.py --live-model` (live Gemini → `SafeExecutor` → real OS click → receipt) is implemented, whereas `demo.webm` / `click_log.json` currently record the hardcoded `demo_physical_click.py` smoke click. Live microphone ASR (`sounddevice` + `vosk`), Anthropic API, OCR/template backends, and wire `aiortc` WebRTC have no committed live-run artifacts.
+1. **Remote API tail latency & sample size:** In the committed [results_live_fast_gemini.json](results_live_fast_gemini.json) (`n=10`, warmed, `max_tokens=96`), `--fast-gemini` hits **`0.953s` all-10 p50** (`0.641s` min, `0.844s` cold, `5/10 < 1.0s`, `10/10` hits), but remote API jitter pushed **warm p50 (`n=9`) to `1.703s`** (`3.269 ± 2.078s` 95% CI, tail spikes `5.234s`, `5.406s`, `10.047s`). A prior un-warmed `n=10` run hit `0.968s` warm p50 / `1.593s` max / `3.031s` cold — proving remote latency variance dominates.
+2. **Real-world hardware paths still pending full video/artifact proof:** `demo_agent_click.py --live-model` (live Gemini → `SafeExecutor` → real OS click → receipt, with `max_tokens=96` and `warmup()`) is ready to record, whereas `demo.webm` / `click_log.json` currently record the hardcoded `demo_physical_click.py` smoke click. `sounddevice` and `vosk` are installed locally, but no `VOSK_MODEL_PATH` or committed live-mic WAV/JSON artifact exists yet; Anthropic API, OCR/template backends, and wire `aiortc` WebRTC also lack live-run artifacts.
 3. **Local Ollama OOM on this host:** `ollama_latency.json` records `0/5` on `gemma4:latest` (server startup OOM/timeout; circuit breaker opened cleanly as designed).
 4. **Rule-based intent parser:** Deterministic grammar handles corrections, negations, stop/cancel, and multi-action commands, not open-ended conversational intent.
 5. **Stateless `/chat/completions` endpoints:** `VOXFRAME_CONTEXT_DELTA=0` stays the default because omitting unchanged images caused a `216 px` miss in live Gemini testing.

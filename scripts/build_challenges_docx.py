@@ -149,7 +149,7 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
                 "I. Sub-1s Latency Without Changing the Model",
                 "OpenAI-compat shim + default high image resolution + thinking tokens + verbose 73-token JSON pushed gemini-3.5-flash-lite to 1.390s (v1) and 3.719s (n=20) warm p50.",
                 "Added native Gemini REST streamGenerateContent?alt=sse (x-goog-api-key header, never URL), MEDIA_RESOLUTION_LOW, thinkingLevel: MINIMAL (or thinkingBudget: 0), 768px JPEG, and terse 1-line DSL (click <label> <x> <y>).",
-                "Same model (n=10, results_live_fast_gemini.json): 10/10 hits, warm p50 0.968s (min 0.719s, 5/9 <1.0s), 401 in / 9.6 out tokens (-71.9% / -86.9%), 1 TCP socket reused 9x, $0.000439 total.",
+                "Prior un-warmed n=10: 10/10 hits, warm p50 0.968s (min 0.719s, 5/9 <1.0s, cold 3.031s). Committed warmed n=10 (results_live_fast_gemini.json, max_tokens=96): 10/10 hits, cold 0.844s, all-10 p50 0.953s (min 0.641s, 5/10 <1.0s), warm p50 1.703s (mean 3.269 +/- 2.078s, max 10.047s), 401/9.6 tokens (-71.9%/-86.9%), $0.000439.",
             ],
             [
                 "J. Negative Results Disclosed (v3 Truncation & Ollama OOM)",
@@ -330,7 +330,7 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
     # 7. Trade-offs & Remaining Limitations
     _add_heading(doc, "7. Trade-Offs, Limitations & Lessons Learned", 1)
     bullets = [
-        "Protocol, resolution, thinking-level, and output-format optimization eliminated ~74% of latency vs n=20 OpenAI-compat JSON (3.719s -> 0.968s warm p50) and ~72% of input tokens without changing the underlying model — though pixel offset rose from 0.2 px to 5.98 px mean (all 10/10 hit inside box).",
+        "Protocol, resolution, thinking-level, and output-format optimization eliminated ~72% of input tokens and ~87% of output tokens without changing the underlying model (401/9.6 vs 1,426/74.2), reaching 0.968s warm p50 on the un-warmed n=10 run and 0.844s cold / 0.953s all-10 p50 / 0.641s min on the committed warmed n=10 run (warm p50 1.703s, 95% CI +/-2.078s due to 5.2-10.0s remote tail spikes; 5.26 px mean error, 10/10 hits).",
         "Pre-click revalidation alone eliminates stale clicks even in sequential mode — proving concurrency's extra value lies in cancellation, call gating, and avoiding serialized voice/frame stalls.",
         "Persistent Windows UI Automation via PowerShell host cuts warm queries from 1,015.4 ms cold to 109.8-110.7 ms warm (~9.2x) with zero pip deps; non-UIA canvases still rely on vision grounding or OCR.",
         "Local Ollama gemma4:latest OOM'd/timed out on this host (ollama_latency.json, 0/5), validating circuit-breaker protection.",

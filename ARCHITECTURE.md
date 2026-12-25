@@ -124,7 +124,7 @@ sequenceDiagram
 
 ### 5.8 Native Gemini Fast DSL & Protocol Separation (`--fast-gemini`)
 - **Decision:** Support Gemini's native `streamGenerateContent?alt=sse` endpoint (`x-goog-api-key` header, never URL query string) with `MEDIA_RESOLUTION_LOW`, `thinkingLevel: MINIMAL` (or `thinkingBudget: 0`), `768px` JPEG, and a terse single-line DSL (`click <label> <x> <y>`) alongside full JSON (`json.JSONDecoder.raw_decode`) and Anthropic Messages (`/v1/messages`, merged `message_start` + `message_delta` usage).
-- **Why:** On the **exact same `gemini-3.5-flash-lite` model**, dropping the OpenAI-compat shim, image-token overhead, thinking tokens, and verbose JSON cut warm p50 from **`3.719s` (`1.390s` baseline) → `0.968s`**, input tokens **`−71.9%`**, and output tokens **`−86.9%`**.
+- **Why:** On the **exact same `gemini-3.5-flash-lite` model**, dropping the OpenAI-compat shim, image-token overhead, thinking tokens, and verbose JSON cut input tokens **`−71.9%`** and output tokens **`−86.9%`**, reaching **`0.968s` warm p50** on the initial un-warmed `n=10` run (`3.031s` cold) and **`0.844s` cold / `0.953s` all-10 p50 / `0.641s` min** on the committed warmed `n=10` run (`max_tokens=96`, warm p50 `1.703s` due to `5.2–10.0s` remote tail spikes).
 
 ### 5.9 Pre/Post Frame Age, Vanish-Button Latch & Resilience
 - **Pre/post age split:** Tight `max_pre_inference_frame_age_s` (`0.5s`) drops stale queued frames before inference and sets `_need_fresh_frame` so `observe_loop` supplies a fresh frame even on a static screen without burning retry budget; looser `max_post_inference_frame_age_s` (`5.0s`) accommodates remote API RTT.

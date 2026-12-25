@@ -102,3 +102,14 @@ All substantial engineering milestones, rationale, verification commands, and ou
   - `results_live_e2e_synthetic.json`: **`3/3` passed** (`basic_click` `1.0 px`; `mid_sentence_correction` `cancelled_inferences=1`, `stale_submit_blocked=true`, `1.0 px`, `1.063s`; `ui_shift_ncc_reground` `regrounded_actions=1` `(581, 433)` vs `(582, 433)` `1.0 px`), `$0.000133` total.
   - `results_live_fast_gemini.json` (warmed, `max_tokens=96`, label-optional DSL): **`10/10` hits**, cold Run 1 **`0.844s`** (down from `3.031s`), all-10 p50 **`0.953s`**, min **`0.641s`**, `5/10 < 1.0s`, warm p50 `1.703s` (tail spikes up to `10.047s` disclosed).
   - `pytest tests_voxframe -q`: **`56/56` passed**; `ruff check .`: **clean**.
+
+---
+
+## Entry 8 — Pre-Submission Evaluator Audit Fixes (2026-12-25)
+
+- **What changed:**
+  - `demo_agent_click.py`, `voxframe/demo_cli.py`: aligned `--live-model` / `--fast-gemini` `max_tokens` from `64 → 96` (matching `voxframe/model.py` DSL default to prevent truncation) and wired `await asyncio.to_thread(model.warmup)` before launching `VoxFrameAgent`.
+  - `README.md`: updated top Gemini DSL badge honestly (`0.953s all-10 | 1.703s warm`, amber), added `3.269 ± 2.078s` 95% CI, replaced stale `0.968s` / `1.2–1.6s` / `3.031s` text in Section "Honest Status & Known Limitations", and noted local `sounddevice`/`vosk`/`pyautogui` availability (`VOSK_MODEL_PATH` unset).
+  - `ARCHITECTURE.md`, `BENCHMARKS.md`, `scripts/build_challenges_docx.py`, `CHALLENGES_AND_SOLUTIONS.docx`: cleanly separated prior un-warmed `n=10` (`0.968s` warm p50, `3.031s` cold, `max_tokens=64`) from the committed warmed `results_live_fast_gemini.json` (`0.844s` cold, `0.953s` all-10 p50, `1.703s` warm p50, `3.269 ± 2.078s` 95% CI, `max_tokens=96`).
+  - `FINAL_SUBMISSION_REPORT.md`: completely refreshed from stale `22188a1` / `52/52` / `pyautogui missing` snapshot to match `763fc84` + these fixes.
+- **Privacy note:** Did not run `demo_agent_click.py --live-model` automatically because `RealScreenSource` captures the entire desktop and uploads it to Gemini; left ready for the user to run after closing personal tabs while recording `DEMO_SCRIPT.md`.

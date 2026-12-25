@@ -160,23 +160,25 @@ Backend: `pillow-imagegrab`, `1366×768`, `scale_factor=1.0`, `20` warm frames a
 - `context_delta=True` (omitted unchanged image on `settings`/`profile`, `scratch/live_probe.json`): `4/5` hits, **`51.28 px` mean error**, **`216.0 px` miss on `settings`** (`(979, 61)` vs `(765, 32)`).
 - `context_delta=False` (safe default, always resend image): **`5/5` hits, `0.2 px` mean error (`0.0 px` on `settings`)**.
 
-### 7.1 Same-Model Sub-1.0s Breakthrough — Native Gemini Fast DSL (`results_live_fast_gemini.json`, `2026-12-25T10:07:36Z`)
+### 7.1 Same-Model Sub-1.0s Optimization — Native Gemini Fast DSL (`results_live_fast_gemini.json`)
 
-Answering the challenge prompt directly (*"how much latency you can eliminate **without changing the underlying model**"*), we kept **`gemini-3.5-flash-lite`** unchanged and eliminated overhead across four layers: (1) native `streamGenerateContent?alt=sse` (`x-goog-api-key` header) instead of the OpenAI-compat shim, (2) `MEDIA_RESOLUTION_LOW`, (3) `thinkingLevel: MINIMAL` (`0` thinking tokens), and (4) `768px` JPEG + terse 1-line DSL (`click <label> <x> <y>`).
+Answering the challenge prompt directly (*"how much latency you can eliminate **without changing the underlying model**"*), we kept **`gemini-3.5-flash-lite`** unchanged and eliminated overhead across four layers: (1) native `streamGenerateContent?alt=sse` (`x-goog-api-key` header) instead of the OpenAI-compat shim, (2) `MEDIA_RESOLUTION_LOW`, (3) `thinkingLevel: MINIMAL` (`0` thinking tokens), and (4) `768px` JPEG + terse 1-line DSL (`click <label> <x> <y>` / label-optional `click <x> <y>`, `max_tokens=96`) plus zero-token TCP+TLS `warmup()`.
 
-| Metric (Same Model: `gemini-3.5-flash-lite`, Synthetic `1024×640` UI) | OpenAI-Compat `n=20` (`final_latency.json`) | OpenAI-Compat Baseline `v1` (`results_voxframe.json`) | **Native Fast DSL `n=10` (`results_live_fast_gemini.json`)** | Change vs `v1` / `n=20` |
-| --- | ---: | ---: | ---: | --- |
-| Hits (inside button hit-box) | `19/20` (`95%`) | `5/5` (`100%`) | **`10/10` (`100%`)** | `100%` maintained |
-| **Warm action-token p50** | `3.719s` | `1.390s` | **`0.968s`** *(sub-1.0s)* | **`−30.4%` / `−74.0%`** |
-| Warm min–max | `0.828–9.938s` | `1.078–1.735s` | **`0.719–1.593s`** | Tighter tail |
-| Warm `< 1.0s` fraction | `1/18` (`5.6%`) | `0/4` (`0%`) | **`5/9` (`55.6%`)** | `0.719, 0.890, 0.953, 0.954, 0.968s` |
-| Cold run 1 (s) | `8.609` | `1.797` | `3.031` | 1st TCP+TLS handshake |
-| Mean prompt tokens / call | `1,425` | `1,426` | **`401`** (`4,010 / 10`) | **`−71.9%`** |
-| Mean output tokens / call | `73.1` | `74.2` | **`9.6`** (`96 / 10`) | **`−86.9%`** |
-| Pixel error mean / max (px) | `3.34 / 13.2` | **`0.2 / 1.0`** | `5.98 / 11.7` | Honest trade-off |
-| Live cancellation (s) | `0.172` | **`0.156`** | `0.172` | Instant abort |
-| `httpx` TCP reuse | `1` created / `23` reused (`25` reqs) | N/A | **`1` created / `9` reused** (`11` reqs) | Verified via trace hook |
-| Est. cost (10 calls) | N/A | N/A | **`$0.000439`** | Reference pricing |
+| Metric (Same Model: `gemini-3.5-flash-lite`, Synthetic `1024×640` UI) | OpenAI-Compat `n=20` (`final_latency.json`) | OpenAI-Compat Baseline `v1` (`results_voxframe.json`) | Prior Un-Warmed Fast DSL `n=10` (`10:07:36Z`, `max_tokens=64`) | **Committed Fast DSL `n=10` (`10:58:14Z`, warmed, `max_tokens=96`)** |
+| --- | ---: | ---: | ---: | ---: |
+| Hits (inside button hit-box) | `19/20` (`95%`) | `5/5` (`100%`) | `10/10` (`100%`) | **`10/10` (`100%`)** |
+| **All-10 action-token p50** | N/A | N/A | N/A | **`0.953s`** (`5/10 < 1.0s`) |
+| **Warm action-token p50** | `3.719s` | `1.390s` | **`0.968s`** (`5/9 < 1.0s`) | **`1.703s`** (`mean 3.269 ± 2.078s` 95% CI) |
+| Warm min–max | `0.828–9.938s` | `1.078–1.735s` | `0.719–1.593s` | `0.641–10.047s` (spikes: `5.234, 5.406, 10.047s`) |
+| Cold run 1 (s) | `8.609` | `1.797` | `3.031` | **`0.844`** (`−72.2%` via `warmup()`) |
+| Mean prompt tokens / call | `1,425` | `1,426` | `401` (`4,010 / 10`) | **`401`** (`4,010 / 10`, **`−71.9%`**) |
+| Mean output tokens / call | `73.1` | `74.2` | `9.6` (`96 / 10`) | **`9.6`** (`96 / 10`, **`−86.9%`**) |
+| Pixel error mean / max (px) | `3.34 / 13.2` | **`0.2 / 1.0`** | `5.98 / 11.7` | `5.26 / 11.4` |
+| Live cancellation (s) | `0.172` | **`0.156`** | `0.172` | `0.172` |
+| `httpx` TCP reuse | `1` created / `23` reused (`25` reqs) | N/A | `1` created / `9` reused (`11` reqs) | **`1` created / `9` reused** (`11` reqs) |
+| Est. cost (10 calls) | N/A | N/A | `$0.000439` | **`$0.000439`** |
+
+*(Statistical caveat: `n=10` is a directional probe, not an SLA — remote API tail spikes pushed the committed warm 95% CI half-width to `±2.078s`.)*
 
 ### 7.2 Complete Live Probe History & Negative Findings
 
@@ -186,7 +188,7 @@ Answering the challenge prompt directly (*"how much latency you can eliminate **
 | `results_live_probe_v2.json` (`v2`) | OpenAI-compat, native PNG, JSON | `5/5` | `1.547` | Tail jitter up to `4.797s` |
 | `results_live_probe_v3.json` (`v3`) | OpenAI-compat, `512px` JPEG q75, `max_tokens=256` | `4/5` | `4.531` | **Negative:** Run 1 truncated mid-JSON; `7,125` vs `7,130` tokens; accuracy regressed (`4.35 px`) |
 | `final_latency.json` (`n=20`) | OpenAI-compat, `512px` JPEG q75, `max_tokens=256` | `19/20` | `3.719` | Run 17 hit HTTP 429 (4 retries); p95 `9.938s` |
-| `results_live_fast_gemini.json` (`n=10`) | **Native REST, `MEDIA_RESOLUTION_LOW`, `MINIMAL`, 1-line DSL** | **`10/10`** | **`0.968`** | **Winner:** `5/9 < 1.0s`, `401/9.6` tokens, `$0.000439` |
+| `results_live_fast_gemini.json` (`n=10`) | **Native REST, `MEDIA_RESOLUTION_LOW`, `MINIMAL`, DSL, `warmup()`, `max_tokens=96`** | **`10/10`** | `1.703` (`0.953` all-10) | **Committed:** `0.844s` cold, `0.641s` min, `5/10 < 1.0s`, `401/9.6` tokens, `$0.000439`, tail spikes up to `10.047s` (prior un-warmed run: `0.968s` warm p50) |
 | `ollama_latency.json` (`n=5`) | Local Ollama `gemma4:latest` | `0/5` | N/A | **Negative:** host OOM/timeout; circuit breaker opened cleanly |
 
 *(Update: `PersistentHTTPTransport` now hooks `httpx`'s `connection.connect_tcp.started` trace event, reporting real TCP sockets created vs keep-alive reuse as shown above.)*
@@ -201,7 +203,7 @@ Full 4-loop `VoxFrameAgent` driven by **live `gemini-3.5-flash-lite` native DSL*
 | `mid_sentence_correction` (`"click Submit..."` → `"actually click Save"`) | **YES** | `cancelled_inferences=1`, `stale_submit_blocked=true`, only `Save` clicked at `(512, 469)` (**`1.0 px`**, `1.063s` E2E) |
 | `ui_shift_ncc_reground` (`Submit` shifts `(-160, -35)` px mid-flight) | **YES** | `regrounded_actions=1` purely from pixels via 2D FFT NCC → `(581, 433)` vs GT `(582, 433)` (**`1.0 px`** error) |
 
-*(Warmup update on `results_live_fast_gemini.json`, `n=10`, `max_tokens=96`, label-optional DSL: **`10/10` hits**, cold Run 1 cut **`3.031s → 0.844s`**, all-10 p50 **`0.953s`**, min **`0.641s`**, **`5/10 < 1.0s`**, `401` in / `9.6` out tokens, `$0.000439`, `1` TCP / `9` reused, `0.172s` cancel. Remote API jitter caused `5.234s`, `5.406s`, and `10.047s` tail spikes → warm p50 `1.703s`, mean `3.269s`, reported transparently alongside the earlier `0.968s` warm p50 / `1.593s` max run.)*
+*(Details verified directly from committed `results_live_fast_gemini.json` timestamped `2026-12-25T10:58:14Z`; `n=9` warm CI half-width is `±2.078s`.)*
 
 ---
 

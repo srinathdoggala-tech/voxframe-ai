@@ -68,7 +68,7 @@ def build_model(live_model: bool, model_override: str | None = None):
             http_backend=cfg.http_transport,
             max_image_dim=768,
             jpeg_quality=75,
-            max_tokens=64,
+            max_tokens=96,
             output_format="dsl",
             gemini_native=True,
             gemini_media_resolution=cfg.gemini_media_resolution,
@@ -100,6 +100,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[DEMO] mode={mode_label} | target={args.target} at ({tx}, {ty})")
 
     async def run() -> int:
+        if args.live_model:
+            warmed = await asyncio.to_thread(model.warmup)
+            print(f"[DEMO] TCP+TLS warmup ok={warmed}")
         source = RealScreenSource(monitor=1)
         source.capture()
         elem_provider = None if args.live_model else StaticElementMapProvider(positions)
