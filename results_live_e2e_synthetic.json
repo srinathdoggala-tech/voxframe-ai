@@ -1,0 +1,124 @@
+{
+  "environment": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.9",
+    "cpu_count": 8,
+    "machine": "AMD64",
+    "timestamp_utc": "2026-12-25T10:57:40Z"
+  },
+  "live_e2e_4loop": {
+    "label": "REAL_4LOOP_LIVE_GEMINI_SYNTHETIC_E2E",
+    "status": "measured",
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "passed": "3/3",
+    "trials": [
+      {
+        "trial": "basic_click",
+        "target": "save",
+        "passed": true,
+        "actions_executed": [
+          {
+            "t": 2.625,
+            "action_id": "act-cc6d8fccfc25",
+            "generation_id": 1,
+            "action": "click",
+            "target": "Save",
+            "x": 512,
+            "y": 467,
+            "frame_id": 2,
+            "frame_version": 1,
+            "correct": true
+          }
+        ],
+        "e2e_latency_s": 2.5,
+        "ground_truth": [
+          512,
+          468
+        ]
+      },
+      {
+        "trial": "mid_sentence_correction",
+        "passed": true,
+        "cancelled_inferences": 1,
+        "actions_executed": [
+          {
+            "t": 1.375,
+            "action_id": "act-55591fd980e1",
+            "generation_id": 2,
+            "action": "click",
+            "target": "Save",
+            "x": 512,
+            "y": 469,
+            "frame_id": 4,
+            "frame_version": 1,
+            "correct": true
+          }
+        ],
+        "stale_submit_blocked": true,
+        "e2e_save_latency_s": 1.063
+      },
+      {
+        "trial": "ui_shift_ncc_reground",
+        "passed": true,
+        "regrounded_actions": 1,
+        "actions_executed": [
+          {
+            "t": 3.156,
+            "action_id": "act-ffea124148f4",
+            "generation_id": 1,
+            "action": "click",
+            "target": "Submit",
+            "x": 581,
+            "y": 433,
+            "frame_id": 2,
+            "frame_version": 2,
+            "correct": true
+          }
+        ],
+        "old_gt": [
+          742,
+          468
+        ],
+        "new_gt": [
+          582,
+          433
+        ]
+      }
+    ],
+    "cache_stats": {
+      "mode": "prefix-only",
+      "model": "gemini-3.5-flash-lite",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "prompt_cache_key": "voxframe-7087ee9cbd70db9824b6745b44d9",
+      "usage_reports": 3,
+      "cache_hits": 0,
+      "prompt_tokens": 1204,
+      "cached_tokens": 0,
+      "completion_tokens": 32,
+      "cache_creation_tokens": 0,
+      "cache_hit_rate": 0.0,
+      "screenshots_sent": 4,
+      "screenshots_omitted_unchanged": 0,
+      "retries": 0,
+      "cb_state": "closed",
+      "cb_rejections": 0,
+      "max_image_dim": 768,
+      "jpeg_quality": 75,
+      "max_tokens": 96,
+      "output_format": "dsl",
+      "gemini_native": true,
+      "estimated_cost_usd": 0.000133
+    },
+    "connection_stats": {
+      "backend": "httpx",
+      "requests": 4,
+      "connections_created": 2,
+      "connections_reused": 2,
+      "connections_discarded": 1,
+      "connections_expired": 0,
+      "stale_retries": 0
+    },
+    "estimated_cost_usd": 0.000133
+  }
+}

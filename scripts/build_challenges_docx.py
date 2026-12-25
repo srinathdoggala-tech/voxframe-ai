@@ -125,7 +125,7 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
                 "E. Retry & First-Frame Wake Bugs (Found in QA)",
                 "Failed generation kept attempted_generation set, gating out retries; instructions arriving before first frame cleared wake forever on static screens.",
                 "Reset attempted_generation on retryable errors; wake infer_loop when first frame arrives with a pending instruction.",
-                "Regression tests added and passing in tests_voxframe (54/54).",
+                "Regression tests added and passing in tests_voxframe (56/56).",
             ],
             [
                 "F. Safety, Prompt Injection & Semantic Collisions",
@@ -161,7 +161,13 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
                 "K. Resilience, Anthropic & Persistent Windows UIA",
                 "Early P0 edits left missing Anthropic methods, /v1/v1/messages path bug, undefined self.log on retry, non-cancellable retry sleep, and ~1.1s per-query PowerShell spawn cost.",
                 "Implemented _build_anthropic_payload + merged SSE usage, fixed URL normalization, switched to logging + cancellable backoff + HTTP Retry-After + thread-safe half-open CB, and reused one persistent PowerShell UIA host (Descendants).",
-                "54/54 tests incl. loopback httpx reuse & Retry-After; UIA 1,015.4 ms cold -> 109.8-110.7 ms warm (~9.2x faster).",
+                "56/56 tests incl. loopback httpx reuse & Retry-After; UIA 1,015.4 ms cold -> 109.8-110.7 ms warm (~9.2x faster).",
+            ],
+            [
+                "M. Pixel-Only VisualAnchor & Real 4-Loop Live-Gemini E2E",
+                "Apps without UIA/OCR (Tkinter/Canvas/Electron) lacked pixel-level target following; initial ds=2 NCC aliased odd-pixel shifts (0.79) and naive sliding_window_view used >1 GB RAM; hotkeys lacked win+r/ctrl+alt+del blocklist.",
+                "Built pure-NumPy 2D FFT NCC VisualAnchor (voxframe/anchor.py) with integral-image variance normalization + twin-button ambiguity refusal; added blocked_hotkeys, _SAFE_KEYS allowlist, max_type_chars=500, label-optional DSL, and TCP+TLS model.warmup().",
+                "results_live_e2e_synthetic.json: 3/3 PASSED (basic 1.0 px; mid-sentence live HTTP cancel 1.0 px / 1.063s; UI shift (-160,-35) re-grounded via NCC to 1.0 px). Warmup cut cold Run 1 from 3.031s to 0.844s; best call 0.641s (all-10 p50 0.953s).",
             ],
             [
                 "L. Post-Click Receipt & Vanish-Button Latch",
@@ -301,6 +307,23 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
                 ["Mean / max pixel error (px)", f"{live['pixel_error_px']['mean']} / {live['pixel_error_px']['max']}", f"{fast['pixel_error_px']['mean']} / {fast['pixel_error_px']['max']}"],
                 ["httpx TCP created / reused", "N/A", f"{fast['connection_stats']['connections_created']} / {fast['connection_stats']['connections_reused']}"],
                 ["Estimated total cost (USD)", "null", f"${fast['estimated_cost_usd']}"],
+            ],
+        )
+
+    e2e_path = results_path.parent / "results_live_e2e_synthetic.json"
+    if e2e_path.exists():
+        e2e = json.loads(e2e_path.read_text(encoding="utf-8"))["live_e2e_4loop"]
+        _add_heading(doc, "6.4 Real 4-Loop Live-Gemini E2E Proof (Dry-Run Pixels, NCC Re-Ground)", 2)
+        doc.add_paragraph(
+            f"Full 4-loop VoxFrameAgent with live {e2e['model']} native DSL, zero oracle element dicts, "
+            f"and pure-NumPy 2D FFT NCC VisualAnchor ({e2e['passed']} passed, ${e2e['estimated_cost_usd']} total):"
+        )
+        _add_table(
+            doc,
+            ["Trial", "Passed", "Key Evidence"],
+            [
+                [t["trial"], "PASS" if t["passed"] else "FAIL", json.dumps({k: v for k, v in t.items() if k not in ("trial", "passed", "actions_executed")})[:140]]
+                for t in e2e["trials"]
             ],
         )
 

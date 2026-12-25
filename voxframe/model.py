@@ -87,6 +87,7 @@ DSL_SYSTEM_PROMPT = (
 )
 
 _DSL_CLICK_RE = re.compile(r"^click\s+(.+?)\s+(-?\d+)\s+(-?\d+)$", re.IGNORECASE)
+_DSL_CLICK_NOLABEL_RE = re.compile(r"^click\s+(-?\d+)\s+(-?\d+)$", re.IGNORECASE)
 _DSL_TYPE_RE = re.compile(r"^type\s+(-?\d+)\s+(-?\d+)\s+(.*)$", re.IGNORECASE)
 _DSL_SCROLL_RE = re.compile(r"^scroll\s+(-?\d+)\s+(-?\d+)$", re.IGNORECASE)
 
@@ -112,6 +113,15 @@ def extract_action_dsl(buffer: str, *, final: bool = False) -> dict[str, Any] | 
     low = line.lower()
     if low == "none" or low.startswith("none "):
         return {"action": "click", "target": {"label": "", "x": None, "y": None}, "found": False, "confidence": 0.0}
+    m = _DSL_CLICK_NOLABEL_RE.match(line)
+    if m:
+        return {
+            "action": "click",
+            "target": {"label": "", "x": int(m.group(1)), "y": int(m.group(2))},
+            "coord_space": "normalized_1000",
+            "found": True,
+            "confidence": 0.95,
+        }
     m = _DSL_CLICK_RE.match(line)
     if m:
         label = m.group(1).strip().strip('"').strip("'")
@@ -1036,7 +1046,7 @@ class OpenAICompatibleVisionModel(VisionModel):
         parts.append({"text": user_text})
         gen_cfg: dict[str, Any] = {
             "temperature": 0,
-            "maxOutputTokens": self.max_tokens if self.max_tokens > 0 else (64 if self.output_format == "dsl" else 512),
+            "maxOutputTokens": self.max_tokens if self.max_tokens > 0 else (96 if self.output_format == "dsl" else 512),
         }
         if self.gemini_media_resolution:
             gen_cfg["mediaResolution"] = self.gemini_media_resolution

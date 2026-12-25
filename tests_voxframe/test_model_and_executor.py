@@ -759,6 +759,8 @@ class TestP0ModelFeaturesAndWiring(unittest.TestCase):
         self.assertEqual((c1["target"]["label"], c1["target"]["x"], c1["target"]["y"]), ("Save", 500, 731))
         c2 = extract_action_dsl('click "Sign In" 120 340\n', final=False)
         self.assertEqual(c2["target"]["label"], "Sign In")
+        c_nolabel = extract_action_dsl("click 510 658", final=True)
+        self.assertEqual((c_nolabel["target"]["x"], c_nolabel["target"]["y"]), (510, 658))
         self.assertEqual(extract_action_dsl("type 100 200 hello world", final=True)["text"], "hello world")
         self.assertEqual(extract_action_dsl("key enter", final=True)["key"], "enter")
         self.assertEqual(extract_action_dsl("hotkey ctrl+s", final=True)["keys"], ["ctrl", "s"])

@@ -1,7 +1,7 @@
 # VoxFrame AI — Benchmark Report
 
-**Run Timestamps (UTC):** Full suite `2026-12-23T11:35:04Z` (`results_voxframe.json`) · Same-model fast Gemini DSL `2026-12-25T10:07:36Z` (`results_live_fast_gemini.json`)  
-**Automated Suite:** **`54/54` passing** (`pytest tests_voxframe -q`), `ruff check .` clean (`.github/workflows/ci.yml`)  
+**Run Timestamps (UTC):** Full suite `2026-12-23T11:35:04Z` (`results_voxframe.json`) · Live 4-loop E2E `results_live_e2e_synthetic.json` (`3/3`) & warmed fast Gemini DSL `results_live_fast_gemini.json` (`2026-12-25T10:58:14Z`)  
+**Automated Suite:** **`56/56` passing** (`pytest tests_voxframe -q`), `ruff check .` clean (`.github/workflows/ci.yml`)  
 **Environment:** Windows (`Windows-10-10.0.26300-SP0`), Python `3.11.9`, 8 CPU cores, `AMD64`, single display `1366×768` (`scale_factor=1.0`).
 
 > **Strict transparency policy:** Simulated mock-model latency, real local Windows screen capture latency, and live `gemini-3.5-flash-lite` API latency on synthetic UI PNGs are reported in separate sections and **never mixed**. Tests lacking required hardware/packages are explicitly marked **Not Run**.
@@ -191,6 +191,18 @@ Answering the challenge prompt directly (*"how much latency you can eliminate **
 
 *(Update: `PersistentHTTPTransport` now hooks `httpx`'s `connection.connect_tcp.started` trace event, reporting real TCP sockets created vs keep-alive reuse as shown above.)*
 
+### 7.3 Real 4-Loop `VoxFrameAgent` Live-Gemini E2E (`results_live_e2e_synthetic.json`, `3/3` Passed)
+
+Full 4-loop `VoxFrameAgent` driven by **live `gemini-3.5-flash-lite` native DSL** over pixel-only `1024×640` synthetic UI PNGs (zero oracle element dicts passed; dry-run `SafeExecutor` + pure-NumPy 2D FFT NCC `VisualAnchor`; total cost **`$0.000133`**, `1,204` prompt / `32` completion tokens, `2` TCP created / `2` reused):
+
+| Trial | Passed | Observed Outcome |
+| --- | :---: | --- |
+| `basic_click` (`"click Save"`) | **YES** | `(512, 467)` vs GT `(512, 468)` — **`1.0 px`** error (`e2e_latency_s=2.5s`) |
+| `mid_sentence_correction` (`"click Submit..."` → `"actually click Save"`) | **YES** | `cancelled_inferences=1`, `stale_submit_blocked=true`, only `Save` clicked at `(512, 469)` (**`1.0 px`**, `1.063s` E2E) |
+| `ui_shift_ncc_reground` (`Submit` shifts `(-160, -35)` px mid-flight) | **YES** | `regrounded_actions=1` purely from pixels via 2D FFT NCC → `(581, 433)` vs GT `(582, 433)` (**`1.0 px`** error) |
+
+*(Warmup update on `results_live_fast_gemini.json`, `n=10`, `max_tokens=96`, label-optional DSL: **`10/10` hits**, cold Run 1 cut **`3.031s → 0.844s`**, all-10 p50 **`0.953s`**, min **`0.641s`**, **`5/10 < 1.0s`**, `401` in / `9.6` out tokens, `$0.000439`, `1` TCP / `9` reused, `0.172s` cancel. Remote API jitter caused `5.234s`, `5.406s`, and `10.047s` tail spikes → warm p50 `1.703s`, mean `3.269s`, reported transparently alongside the earlier `0.968s` warm p50 / `1.593s` max run.)*
+
 ---
 
 ## 8. Benchmarks Explicitly Not Run / Partial
@@ -212,7 +224,10 @@ Answering the challenge prompt directly (*"how much latency you can eliminate **
 # Complete suite (simulated + local Windows screen capture + live synthetic-UI VLM if API key set)
 python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live-runs 5
 
-# Fast native Gemini DSL probe (0.968s warm p50 result)
+# Live 4-loop E2E proof (normal click, live cancel, pixel-only NCC re-ground)
+python voxframe_benchmark.py --live-e2e --out results_live_e2e_synthetic.json
+
+# Fast native Gemini DSL probe (warmed, n=10)
 python voxframe_benchmark.py --live-only --fast-gemini --live-runs 10 --out results_live_fast_gemini.json
 
 # Simulated + local capture only (no API calls)

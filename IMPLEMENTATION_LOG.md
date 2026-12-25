@@ -89,3 +89,18 @@ All substantial engineering milestones, rationale, verification commands, and ou
   - Hits **`10/10`**, warm action-token p50 **`0.968s`** (min **`0.719s`**, max **`1.593s`**, **`5/9 < 1.0s`**), `401` in / `9.6` out tokens (`−71.9%` / `−86.9%` vs OpenAI-compat JSON), `$0.000439` total, `1` TCP created / `9` reused, live cancel `0.172s`, pixel error `5.98 px` mean (max `11.7 px`).
   - `pytest tests_voxframe -q`: **`54/54` passed**; `ruff check .`: **clean**.
 - **Pending manual deliverables:** Fresh narrated video of `python demo_agent_click.py --live-model` + `voxframe_demo.py`, and updated Resume PDF attached to `prasad.patra@scogo.in`.
+
+---
+
+## Entry 7 — Pure-NumPy FFT NCC VisualAnchor, Safety Hardening, Warmup & Live 4-Loop E2E `3/3` (2026-12-25)
+
+- **What changed:**
+  - `voxframe/anchor.py` (new): memory-safe 2D FFT NCC + 2D integral-image variance normalization (`relocate_visual_anchor`), refusing flat regions and ambiguous duplicate buttons (`best - second < 0.04`).
+  - `voxframe/types.py`, `voxframe/executor.py`, `voxframe/config.py`, `voxframe/demo_cli.py`, `demo_agent_click.py`: wired opt-in `enable_visual_anchor` (`--visual-anchor`), blocked dangerous OS hotkeys (`win+r`, `meta+r`, `alt+f4`, `ctrl+alt+del`, `ctrl+shift+esc`, `shift+del`), safe key allowlist (`_SAFE_KEYS`), and `max_type_chars=500`.
+  - `voxframe/model.py`: added zero-token TCP+TLS `warmup()` and label-optional DSL regex (`click <x> <y>`); raised DSL default `maxOutputTokens` to `96`.
+  - `voxframe/bench_cli.py`: added `--live-e2e` running full 4-loop `VoxFrameAgent` against real live Gemini + pixel-only synthetic UI PNGs (`results_live_e2e_synthetic.json`).
+  - `DEMO_SCRIPT.md`, `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `CHALLENGES_AND_SOLUTIONS.docx`: synced all metrics and shot list.
+- **Measured verification:**
+  - `results_live_e2e_synthetic.json`: **`3/3` passed** (`basic_click` `1.0 px`; `mid_sentence_correction` `cancelled_inferences=1`, `stale_submit_blocked=true`, `1.0 px`, `1.063s`; `ui_shift_ncc_reground` `regrounded_actions=1` `(581, 433)` vs `(582, 433)` `1.0 px`), `$0.000133` total.
+  - `results_live_fast_gemini.json` (warmed, `max_tokens=96`, label-optional DSL): **`10/10` hits**, cold Run 1 **`0.844s`** (down from `3.031s`), all-10 p50 **`0.953s`**, min **`0.641s`**, `5/10 < 1.0s`, warm p50 `1.703s` (tail spikes up to `10.047s` disclosed).
+  - `pytest tests_voxframe -q`: **`56/56` passed**; `ruff check .`: **clean**.

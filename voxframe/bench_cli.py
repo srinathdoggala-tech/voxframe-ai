@@ -375,7 +375,7 @@ async def exp_live_model_synthetic(
             cb_reset_timeout_s=cfg.cb_reset_timeout_s,
             max_image_dim=768,
             jpeg_quality=75,
-            max_tokens=64,
+            max_tokens=96,
             output_format="dsl",
             gemini_native=True,
             gemini_media_resolution=cfg.gemini_media_resolution,
@@ -546,7 +546,6 @@ async def exp_live_e2e_4loop(
     """
     from .asr import TextInputASR
     from .screen import ScreenSource
-    from .types import TranscriptEvent
 
     cfg = VoxFrameConfig.from_env(provider_override=provider)
     if not cfg.api_key or cfg.model_provider == "mock":
@@ -598,7 +597,7 @@ async def exp_live_e2e_4loop(
             cb_reset_timeout_s=cfg.cb_reset_timeout_s,
             max_image_dim=768,
             jpeg_quality=75,
-            max_tokens=64,
+            max_tokens=96,
             output_format="dsl",
             gemini_native=True,
             gemini_media_resolution=cfg.gemini_media_resolution,
@@ -623,17 +622,17 @@ async def exp_live_e2e_4loop(
             policy=SafetyPolicy(execute_real=False, enable_visual_anchor=True, max_pre_inference_frame_age_s=1.0, max_post_inference_frame_age_s=6.0),
             fps=15.0,
             diff_threshold=0.05,
+            allow_freeform_labels=True,
         )
 
         async def _run_t1():
-            t0 = time.monotonic()
-            await q1.put(TranscriptEvent("click Save", True, 0.99, "text", 0.0, "u1"))
+            await asyncio.sleep(0.12)
+            await q1.put("click Save")
             await asyncio.sleep(3.5)
             await q1.put(None)
-            return t0
 
         feeder1 = asyncio.create_task(_run_t1())
-        await ag1.run_continuous(duration=3.6)
+        await ag1.run_continuous(duration=3.8)
         await feeder1
         acts1 = ag1.metrics.actions_executed
         hit1 = bool(acts1 and scene_base.is_hit("save", acts1[-1]["x"], acts1[-1]["y"]))
@@ -657,18 +656,19 @@ async def exp_live_e2e_4loop(
             policy=SafetyPolicy(execute_real=False, enable_visual_anchor=True, max_pre_inference_frame_age_s=1.0, max_post_inference_frame_age_s=6.0),
             fps=15.0,
             diff_threshold=0.05,
+            allow_freeform_labels=True,
         )
 
         async def _feed_t2():
-            await asyncio.sleep(0.15)
-            await q2.put(TranscriptEvent("click Submit", False, 0.9, "text", 0.0, "u2", True))
-            await asyncio.sleep(0.15)
-            await q2.put(TranscriptEvent("actually click Save", True, 0.99, "text", 0.15, "u2", False))
+            await asyncio.sleep(0.12)
+            await q2.put("click Submit...")
+            await asyncio.sleep(0.20)
+            await q2.put("actually click Save")
             await asyncio.sleep(3.5)
             await q2.put(None)
 
         f2 = asyncio.create_task(_feed_t2())
-        await ag2.run_continuous(duration=4.0)
+        await ag2.run_continuous(duration=4.2)
         await f2
         acts2 = ag2.metrics.actions_executed
         only_save = len(acts2) == 1 and acts2[0]["target"].lower() == "save" and scene_base.is_hit("save", acts2[0]["x"], acts2[0]["y"])
@@ -691,11 +691,12 @@ async def exp_live_e2e_4loop(
             policy=SafetyPolicy(execute_real=False, enable_visual_anchor=True, max_pre_inference_frame_age_s=1.0, max_post_inference_frame_age_s=6.0),
             fps=15.0,
             diff_threshold=0.05,
+            allow_freeform_labels=True,
         )
 
         async def _feed_t3():
-            await asyncio.sleep(0.15)
-            await q3.put(TranscriptEvent("click Submit", True, 0.99, "text", 0.0, "u3"))
+            await asyncio.sleep(0.12)
+            await q3.put("click Submit")
             await asyncio.sleep(0.25)
             # Shift Submit button (-160, -35) px while live Gemini request is in flight!
             src3.set_scene(scene_shift)
