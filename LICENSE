@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 VoxFrame AI Contributors
+Copyright (c) 2026 Srinath Doggala
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,24 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Note: This license applies only to the original VoxFrame AI implementation
-(`voxframe/`, `voxframe_demo.py`, `voxframe_benchmark.py`, `tests_voxframe/`,
-`*.md`, `*.docx`, `charts/`, `scripts/`).
-
-The following files/directories are EXCLUDED from this license as they are
-unlicensed upstream reference files from `minowau/scogo-computer-use-agent`:
-- `scogo_agent/`
-- `demo.py`
-- `benchmark.py`
-- `tests/`
-- `results.json`
-- `chart.svg`
-- `sensitivity.svg`
-- `requirements-optional.txt`
-
-These upstream reference files are quarantined via `.gitignore` and are not
-part of the VoxFrame AI distribution. They require explicit permission from
-the original author (Jaswant Prabhas Jupalli, IIIT Bangalore) for any reuse.

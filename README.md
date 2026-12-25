@@ -293,7 +293,7 @@ python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live
 | [ARCHITECTURE.md](ARCHITECTURE.md) · [BENCHMARKS.md](BENCHMARKS.md) | Deep design, Mermaid diagrams, methodology, ablations, CIs |
 | [FINAL_SUBMISSION_REPORT.md](FINAL_SUBMISSION_REPORT.md) · [PROJECT_AUDIT.md](PROJECT_AUDIT.md) · [IMPLEMENTATION_LOG.md](IMPLEMENTATION_LOG.md) | Audit history, engineering changelog, and submission status |
 | [DEMO_SCRIPT.md](DEMO_SCRIPT.md) · [CHALLENGES_AND_SOLUTIONS.docx](CHALLENGES_AND_SOLUTIONS.docx) | Walkthrough script and formatted Word report with embedded benchmark figures |
-| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [LICENSE](LICENSE) | Attribution, quarantine details, and MIT license for original code |
+| [LICENSE](LICENSE) | MIT license covering all original VoxFrame AI code in this repository |
 
 ---
 
@@ -309,5 +309,5 @@ python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live
 
 ## Licensing & Attribution
 
-- **[LICENSE](LICENSE) (MIT):** Applies **only** to the original VoxFrame AI implementation (`voxframe/`, `voxframe_demo.py`, `voxframe_benchmark.py`, `tests_voxframe/`, `*.md`, `*.docx`, `charts/`, `scripts/`).
-- **Quarantined reference repository:** This workspace was initially inspected alongside starter files from `https://github.com/minowau/scogo-computer-use-agent` (attributed to Jaswant Prabhas Jupalli, IIIT Bangalore), which had **no `LICENSE` file**. Those files are excluded via `.gitignore`, never redistributed in this repo, and credited transparently in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **[LICENSE](LICENSE) (MIT):** `Copyright (c) 2026 Srinath Doggala` — covers all tracked VoxFrame AI code, tests, benchmarks, charts, and documentation in this repository (zero third-party source code is redistributed here).
+- **Reference attribution:** During initial design, `minowau/scogo-computer-use-agent` (Jaswant Prabhas Jupalli, IIIT Bangalore; no license) was inspected purely as a technical reference and excluded via `.gitignore`; `voxframe/` was implemented cleanly from scratch (see [PROJECT_AUDIT.md](PROJECT_AUDIT.md)).
