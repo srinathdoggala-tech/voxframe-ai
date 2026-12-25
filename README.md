@@ -13,7 +13,7 @@
 
 Built for the **Scogo AI Internship Challenge** (deadline: **25 December 2026, 6:00 PM IST**). All core simulation, concurrency, testing, and default HTTP streaming run on the **Python 3.10+ standard library** with zero mandatory third-party packages.
 
-**Demo video:** [demo.webm](demo.webm) (8s screen recording of `demo_physical_click.py` clicking the Tkinter test UI) · See [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for the full narrated walkthrough.
+**Demo video:** [voxframe_demo_final.mp4](voxframe_demo_final.mp4) (`2m 26s`, `1280×720`, `3.38 MB`, narrated walkthrough covering live 4-loop Gemini E2E `3/3`, simulation CLI, benchmarks, and `56/56` tests) · See [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
 
 [Architecture](#architecture) · [Benchmarks](#benchmarks-simulated-vs-real) · [Capability Matrix](#real-vs-simulated-capability-matrix) · [Quick Start](#5-minute-windows-quickstart) · [Safety](#safety-privacy--prompt-injection-defense) · [Limitations](#honest-status--known-limitations)
 
@@ -167,7 +167,8 @@ Detailed methodology and historical tables: [BENCHMARKS.md](BENCHMARKS.md).
 | Live Gemini native fast DSL + `warmup()` | Implemented | `results_live_fast_gemini.json` (`10/10`, `0.953s` all-10 p50) | ✅ Verified (tail spikes disclosed) |
 | `httpx` keep-alive connection reuse + `Retry-After` | Implemented | Local HTTP loopback test + live Gemini (`1` created / `9` & `23` reused) | ✅ Verified |
 | Text ASR (`TextInputASR`) with partial/correction flow | Implemented | Unit tests + simulation demo | ✅ Verified |
-| Physical OS click smoke check (`demo_physical_click.py`) | Implemented | Real `pyautogui.click("Save")` → `click_log.json` + `demo.webm` | ⚠️ Hardcoded coords (bypasses `VoxFrameAgent`) |
+| Narrated walkthrough video (`voxframe_demo_final.mp4`) | Committed (`3.38 MB`) | `2m 26s` H.264/AAC walkthrough (live 4-loop Gemini E2E `3/3`, simulation CLI, charts, `56/56` tests) | ✅ Verified & committed |
+| Physical OS click smoke check (`demo_physical_click.py`) | Implemented | Real `pyautogui.click("Save")` → `click_log.json` | ⚠️ Hardcoded coords (bypasses `VoxFrameAgent`) |
 | Agent-loop click demo (`demo_agent_click.py`) | Implemented | Default `--mock` or `--live-model` (native Gemini DSL) | ⚠️ `--live-model` path ready, not yet video-recorded |
 | Live microphone ASR (`vosk` / `sounddevice` / `faster-whisper`) | Implemented | Mocked stream unit tests | ⚠️ No committed live-mic WAV/JSON artifact |
 | Anthropic Messages API (`/v1/messages`, merged usage) | Implemented | Payload & SSE unit tests | ⚠️ Unit-tested / no live API key |
@@ -318,7 +319,7 @@ python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live
 | --- | --- |
 | `voxframe/` | Clean-room core package (17 modules: `agent.py`, `anchor.py`, `asr.py`, `bench_cli.py`, `config.py`, `demo_cli.py`, `elements.py`, `executor.py`, `intent.py`, `metrics.py`, `model.py`, `scenarios.py`, `screen.py`, `synthetic_ui.py`, `types.py`, `webrtc.py`, `__init__.py`) |
 | `voxframe_demo.py`, `voxframe_benchmark.py`, `test_ui_app.py` | CLI demo launcher, benchmark runner, and Tkinter target app for safe opt-in click testing |
-| `demo_agent_click.py`, `demo_physical_click.py`, `click_log.json`, `demo.webm` | Full agent-loop click demo (`--mock` or `--live-model`), standalone `pyautogui` smoke script, recorded `"Save"` click log, and 8s screen recording |
+| `voxframe_demo_final.mp4`, `demo_agent_click.py`, `demo_physical_click.py`, `click_log.json` | Narrated `2m 26s` walkthrough video (`3.38 MB`), full agent-loop click demo (`--mock` or `--live-model`), standalone `pyautogui` smoke script, and recorded `"Save"` click log |
 | `charts/` | 7 committed PNG figures (`voxframe_architecture.png`, `voxframe_live_gemini_ladder.png`, `voxframe_live_e2e_flows.png`, `voxframe_comparison.png`, `voxframe_ablation.png`, `voxframe_sensitivity.png`, `voxframe_backpressure.png`) |
 | `scripts/` | Reproducible generators: `build_doc_diagrams.py` (3 architecture/live PNGs) and `build_challenges_docx.py` (Word report) |
 | `results_voxframe.json`, `results_live_e2e_synthetic.json`, `results_live_fast_gemini.json`, `results_live_probe_v2.json`, `results_live_probe_v3.json`, `final_latency.json`, `ollama_latency.json` | Full suite + live 4-loop E2E (`3/3`) + warmed native Gemini DSL (`10/10`) + historical/negative probes |
@@ -332,7 +333,7 @@ python voxframe_benchmark.py --seeds 10 --capture-samples 20 --live-model --live
 ## Honest Status & Known Limitations
 
 1. **Remote API tail latency & sample size:** In the committed [results_live_fast_gemini.json](results_live_fast_gemini.json) (`n=10`, warmed, `max_tokens=96`), `--fast-gemini` hits **`0.953s` all-10 p50** (`0.641s` min, `0.844s` cold, `5/10 < 1.0s`, `10/10` hits), but remote API jitter pushed **warm p50 (`n=9`) to `1.703s`** (`3.269 ± 2.078s` 95% CI, tail spikes `5.234s`, `5.406s`, `10.047s`). A prior un-warmed `n=10` run hit `0.968s` warm p50 / `1.593s` max / `3.031s` cold — proving remote latency variance dominates.
-2. **Real-world hardware paths still pending full video/artifact proof:** `demo_agent_click.py --live-model` (live Gemini → `SafeExecutor` → real OS click → receipt, with `max_tokens=96` and `warmup()`) is ready to record, whereas `demo.webm` / `click_log.json` currently record the hardcoded `demo_physical_click.py` smoke click. `sounddevice` and `vosk` are installed locally, but no `VOSK_MODEL_PATH` or committed live-mic WAV/JSON artifact exists yet; Anthropic API, OCR/template backends, and wire `aiortc` WebRTC also lack live-run artifacts.
+2. **Real-world hardware paths still pending full video/artifact proof:** [voxframe_demo_final.mp4](voxframe_demo_final.mp4) covers the live 4-loop Gemini E2E (`3/3` on synthetic pixels), simulation CLI, benchmarks, and tests. `demo_agent_click.py --live-model` (real desktop Gemini → `SafeExecutor` → OS click → receipt, with `max_tokens=96` and `warmup()`) is implemented and ready to run, while `click_log.json` holds the prior standalone `demo_physical_click.py` `"Save"` click. `sounddevice` and `vosk` are installed locally, but no `VOSK_MODEL_PATH` or committed live-mic WAV/JSON artifact exists yet; Anthropic API, OCR/template backends, and wire `aiortc` WebRTC also lack live-run artifacts.
 3. **Local Ollama OOM on this host:** `ollama_latency.json` records `0/5` on `gemma4:latest` (server startup OOM/timeout; circuit breaker opened cleanly as designed).
 4. **Rule-based intent parser:** Deterministic grammar handles corrections, negations, stop/cancel, and multi-action commands, not open-ended conversational intent.
 5. **Stateless `/chat/completions` endpoints:** `VOXFRAME_CONTEXT_DELTA=0` stays the default because omitting unchanged images caused a `216 px` miss in live Gemini testing.

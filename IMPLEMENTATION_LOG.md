@@ -113,3 +113,12 @@ All substantial engineering milestones, rationale, verification commands, and ou
   - `ARCHITECTURE.md`, `BENCHMARKS.md`, `scripts/build_challenges_docx.py`, `CHALLENGES_AND_SOLUTIONS.docx`: cleanly separated prior un-warmed `n=10` (`0.968s` warm p50, `3.031s` cold, `max_tokens=64`) from the committed warmed `results_live_fast_gemini.json` (`0.844s` cold, `0.953s` all-10 p50, `1.703s` warm p50, `3.269 ± 2.078s` 95% CI, `max_tokens=96`).
   - `FINAL_SUBMISSION_REPORT.md`: completely refreshed from stale `22188a1` / `52/52` / `pyautogui missing` snapshot to match `763fc84` + these fixes.
 - **Privacy note:** Did not run `demo_agent_click.py --live-model` automatically because `RealScreenSource` captures the entire desktop and uploads it to Gemini; left ready for the user to run after closing personal tabs while recording `DEMO_SCRIPT.md`.
+
+---
+
+## Entry 9 — Final Narrated Walkthrough Video & Dead `demo.webm` Removal (2026-12-25)
+
+- **What changed:**
+  - Replaced unrelated committed `demo.webm` with `voxframe_demo_final.mp4` (`1280×720`, H.264/AAC, `145.90s` / `2m 26s`, `3.38 MB`), combining the author's recorded voiceover (trimmed dead pauses, `85 Hz` highpass, `-16 LUFS` loudnorm) with crisp animated live 4-loop Gemini E2E (`3/3`, `$0.000133`, `1.0 px` error each), `python voxframe_demo.py` simulation terminal, benchmark charts, and `56/56` `pytest` / `ruff check .` output.
+  - Updated `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `FINAL_SUBMISSION_REPORT.md`, `scripts/build_challenges_docx.py`, and rebuilt `CHALLENGES_AND_SOLUTIONS.docx` so zero dead `demo.webm` links remain.
+- **Verification:** `ffprobe` (`h264`, `yuv420p`, `1280×720`, `aac`, `44.1 kHz` stereo, `145.90s`), visual frame QA across transitions, `README.md` link check clean, `ruff check` clean.

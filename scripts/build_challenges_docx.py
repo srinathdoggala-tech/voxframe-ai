@@ -1164,7 +1164,8 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
         doc,
         "Real hardware paths not yet backed by committed artifacts:",
         "demo_agent_click.py --live-model is hardened (max_tokens=96, warmup(), VisualAnchor NCC) and ready to "
-        "record, while demo.webm / click_log.json currently capture the 8s hardcoded smoke click. sounddevice and "
+        "record; voxframe_demo_final.mp4 (2m 26s, 3.38 MB) walks through the live 4-loop Gemini E2E 3/3 on synthetic pixels, "
+        "simulation CLI, benchmarks, and 56/56 tests, while click_log.json retains the prior standalone Save smoke log. sounddevice and "
         "vosk are installed locally, pending VOSK_MODEL_PATH + a live-mic WAV/JSON artifact. Anthropic live key, "
         "OCR/template backends, and wire aiortc WebRTC remain unit-tested only.",
     )

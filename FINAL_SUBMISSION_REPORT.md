@@ -22,7 +22,8 @@
 | Native Gemini REST fast DSL + `warmup()` | ✅ Complete & verified | `10/10` hits, `0.844s` cold, `0.953s` all-10 p50, `0.641s` min, `401/9.6` tokens (`−71.9% / −86.9%`); warm p50 `1.703s` w/ spikes disclosed |
 | OpenAI-compat & Anthropic `/v1/messages` adapters | ✅ OpenAI/Gemini live; Anthropic unit-tested | `raw_decode`, `Retry-After`, cancellable backoff, half-open CB, `httpx` TCP reuse (`1` created / `9` & `23` reused) |
 | Hardened `SafeExecutor` (dry-run default) | ✅ Complete & verified | Blocked hotkeys (`win+r`, `meta+r`, `alt+f4`, `ctrl+alt+del`, `ctrl+shift+esc`, `shift+del`), safe key allowlist, `max_type_chars=500`, Win32 occlusion check, `release_stuck_inputs()`, post-click receipt at `(final_x, final_y)` |
-| Physical OS click path (`pyautogui`) | ⚠️ Installed; smoke click recorded | `pyautogui` installed; `demo.webm` / `click_log.json` currently show hardcoded `demo_physical_click.py` `"Save"` click; `demo_agent_click.py --live-model` updated (`max_tokens=96` + `warmup()`) and ready to record |
+| Narrated walkthrough video (`voxframe_demo_final.mp4`) | ✅ Complete & committed (`3.38 MB`) | `2m 26s`, `1280×720` H.264/AAC, author-voiced walkthrough of live 4-loop Gemini E2E `3/3`, simulation CLI, benchmarks, and `56/56` tests |
+| Physical OS click path (`pyautogui`) | ⚠️ Installed; smoke log recorded | `pyautogui` installed; `click_log.json` records prior `demo_physical_click.py` `"Save"` click; `demo_agent_click.py --live-model` (`max_tokens=96` + `warmup()`) ready to run |
 | WebRTC (`aiortc`) & OCR/template providers | ⚠️ Unit-tested / not wire-run | `aiortc`/OCR optional deps not installed; fake-track adapter, `MediaStreamError`, and planar stereo tested |
 
 ---
@@ -69,7 +70,7 @@ Zero private desktop screenshots were captured or uploaded during automated benc
 
 ## 4. Known Gaps & Remaining Manual Steps Before 6:00 PM IST
 
-1. **Narrated demo video (highest priority):** Replace the 8s hardcoded `demo.webm` by recording [DEMO_SCRIPT.md](DEMO_SCRIPT.md) (`python demo_agent_click.py --live-model`, `results_live_e2e_synthetic.json`, `python voxframe_demo.py`). Upload and verify incognito access.
+1. **Final submission email & video link:** `voxframe_demo_final.mp4` (`2m 26s`, `3.38 MB`) is committed in the repo and ready to attach directly to `prasad.patra@scogo.in` (and/or upload to Drive/YouTube).
 2. **Remote API variance & small `n`:** `results_live_fast_gemini.json` (`n=10`) achieves `0.953s` all-10 p50 (`0.641s` min, `5/10 < 1.0s`), but remote jitter pushed warm p50 to `1.703s` (`±2.078s` 95% CI, spikes to `10.047s`).
 3. **Live microphone artifact:** `sounddevice` and `vosk` are installed locally, but no `VOSK_MODEL_PATH` or committed live-mic WAV/JSON artifact exists yet.
 4. **Updated Resume PDF:** Attach your updated resume PDF (with the email to `prasad.patra@scogo.in`, subject `Scogo AI Internship Challenge – [Your Full Name]`).

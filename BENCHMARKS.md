@@ -212,7 +212,7 @@ Full 4-loop `VoxFrameAgent` driven by **live `gemini-3.5-flash-lite` native DSL*
 | Benchmark | Status & Reason |
 | --- | --- |
 | Real microphone + Vosk / Whisper ASR latency | **Not committed** (no WAV/JSON live-mic benchmark artifact in repo) |
-| Physical agent-loop click E2E video (`demo_agent_click.py --live-model`) | **Implemented, not yet video-recorded** (`demo.webm` currently records the hardcoded `demo_physical_click.py` `"Save"` smoke click) |
+| Physical agent-loop click E2E video (`demo_agent_click.py --live-model`) | **Implemented, not separately video-recorded** (`voxframe_demo_final.mp4` records the live 4-loop Gemini E2E `3/3` on synthetic pixels + simulation CLI + benchmarks; `click_log.json` retains the standalone `"Save"` smoke log) |
 | Live OCR (`pytesseract` / `easyocr`) & template matching | **Not run** (optional deps & `tesseract` binary not installed) |
 | Wire WebRTC peer connection (`aiortc` over LAN/NAT) | **Not run** (`aiortc`/`av` not installed; fake-track adapter, `MediaStreamError`, and planar stereo downmix unit-tested) |
 | Live OpenAI / Anthropic prompt-cache hit rates | **Not run** (`OPENAI_API_KEY` and `ANTHROPIC_API_KEY` not configured; Anthropic `/v1/messages` + merged usage unit-tested) |
