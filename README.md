@@ -13,7 +13,7 @@
 
 Built for the **Scogo AI Internship Challenge** (deadline: **25 December 2026, 6:00 PM IST**). All core simulation, concurrency, testing, and default HTTP streaming run on the **Python 3.10+ standard library** with zero mandatory third-party packages.
 
-**Demo video:** [voxframe_demo_final.mp4](voxframe_demo_final.mp4) (`2m 26s`, `1280×720`, `3.38 MB`, narrated walkthrough covering live 4-loop Gemini E2E `3/3`, simulation CLI, benchmarks, and `56/56` tests) · See [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+**Demo video:** [Watch on Google Drive](https://drive.google.com/file/d/1MTXDrNsFhjm0JFYxbfNMxXlzJ13JLfpz/view?usp=sharing) · [voxframe_demo_final.mp4](voxframe_demo_final.mp4) (`2m 26s`, `1280×720`, `3.38 MB`, narrated walkthrough covering live 4-loop Gemini E2E `3/3`, simulation CLI, benchmarks, and `56/56` tests) · See [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
 
 [Architecture](#architecture) · [Benchmarks](#benchmarks-simulated-vs-real) · [Capability Matrix](#real-vs-simulated-capability-matrix) · [Quick Start](#5-minute-windows-quickstart) · [Safety](#safety-privacy--prompt-injection-defense) · [Limitations](#honest-status--known-limitations)
 
