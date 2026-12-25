@@ -134,6 +134,7 @@ class VoxFrameConfig:
     require_semantic: bool = False
     allow_destructive: bool = False
     check_occlusion: bool = False
+    enable_visual_anchor: bool = False
     prompt_cache_retention: str | None = None
     anthropic_cache_ttl: str | None = None
 
@@ -221,6 +222,7 @@ class VoxFrameConfig:
             require_semantic=_env_bool("VOXFRAME_REQUIRE_SEMANTIC", False),
             allow_destructive=_env_bool("VOXFRAME_ALLOW_DESTRUCTIVE", False),
             check_occlusion=_env_bool("VOXFRAME_CHECK_OCCLUSION", False),
+            enable_visual_anchor=_env_bool("VOXFRAME_VISUAL_ANCHOR", False),
             prompt_cache_retention=os.environ.get("VOXFRAME_PROMPT_CACHE_RETENTION"),
             anthropic_cache_ttl=os.environ.get("VOXFRAME_ANTHROPIC_CACHE_TTL"),
         )
@@ -237,6 +239,7 @@ class VoxFrameConfig:
             "require_semantic": self.require_semantic,
             "allow_destructive": self.allow_destructive,
             "check_occlusion": self.check_occlusion,
+            "enable_visual_anchor": self.enable_visual_anchor,
         }
         kwargs.update({k: v for k, v in overrides.items() if v is not None})
         return SafetyPolicy(**kwargs)
@@ -266,4 +269,5 @@ class VoxFrameConfig:
             "require_semantic": self.require_semantic,
             "allow_destructive": self.allow_destructive,
             "check_occlusion": self.check_occlusion,
+            "enable_visual_anchor": self.enable_visual_anchor,
         }

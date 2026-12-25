@@ -11,6 +11,7 @@ import sys
 import time
 from typing import Callable
 
+from .anchor import relocate_visual_anchor
 from .elements import ElementMapProvider, semantic_revalidate
 from .intent import looks_like_prompt_injection, normalize_label
 from .screen import ScreenSource
@@ -18,6 +19,34 @@ from .types import Action, ExecutionResult, Frame, SafetyPolicy, SemanticResult
 
 REGION_MAE_THRESHOLD = 0.14
 PIXEL_FALLBACK_CONFIDENCE = 0.35
+
+_KEY_ALIASES = {
+    "control": "ctrl",
+    "ctl": "ctrl",
+    "win": "meta",
+    "windows": "meta",
+    "super": "meta",
+    "cmd": "meta",
+    "command": "meta",
+    "del": "delete",
+    "esc": "escape",
+    "return": "enter",
+}
+
+_SAFE_KEYS = frozenset({
+    *(chr(c) for c in range(ord("a"), ord("z") + 1)),
+    *(str(d) for d in range(10)),
+    *(f"f{i}" for i in range(1, 13)),
+    "enter", "tab", "escape", "backspace", "delete", "space", "insert",
+    "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+    "ctrl", "alt", "shift", "meta",
+    "-", "=", "[", "]", ";", "'", ",", ".", "/", "\\",
+})
+
+
+def _norm_key(k: str) -> str:
+    low = k.strip().lower()
+    return _KEY_ALIASES.get(low, low)
 
 
 def validate_coordinates(
@@ -266,7 +295,23 @@ class SafeExecutor:
         if action.target and looks_like_prompt_injection(action.target):
             reasons.append("suspicious_untrusted_label")
 
-        # 5. Destructive action policy
+        # 5. Destructive action, hotkey blocklist, key allowlist, and type cap
+        if action.action == "type" and action.text is not None and len(action.text) > self.policy.max_type_chars:
+            reasons.append("type_text_too_long")
+        if action.action == "press_key" and action.key:
+            nk = _norm_key(action.key)
+            if nk not in _SAFE_KEYS:
+                reasons.append("key_not_allowed")
+        if action.action == "hotkey" and action.keys:
+            norm_keys = [_norm_key(k) for k in action.keys]
+            if any(k not in _SAFE_KEYS for k in norm_keys):
+                reasons.append("key_not_allowed")
+            elif frozenset(norm_keys) in self.policy.blocked_hotkeys and not (
+                self.policy.allow_destructive or user_confirmed_destructive
+            ):
+                reasons.append("blocked_hotkey")
+                self.destructive_blocks += 1
+
         if self._is_destructive(action) and not (self.policy.allow_destructive or user_confirmed_destructive):
             reasons.append("destructive_action_blocked")
             self.destructive_blocks += 1
@@ -362,6 +407,59 @@ class SafeExecutor:
                     reasons.extend(semantic.reasons)
             elif self.policy.require_semantic:
                 reasons.append("semantic_unavailable")
+            elif (
+                self.policy.enable_visual_anchor
+                and grounded_frame is not None
+                and grounded_frame.image_png
+                and fresh.image_png
+                and action.x is not None
+                and action.y is not None
+                and "superseded_instruction" not in reasons
+                and "destructive_action_blocked" not in reasons
+            ):
+                anchor = relocate_visual_anchor(
+                    grounded_frame.image_png, fresh.image_png, int(action.x), int(action.y)
+                )
+                if anchor.status == "unchanged":
+                    semantic = SemanticResult(
+                        "verified",
+                        "visual_anchor_ncc",
+                        anchor.score,
+                        limitation="NCC pixel anchor matched original coords",
+                    )
+                    self.semantic_verified += 1
+                    reasons = [r for r in reasons if r != "target_moved"]
+                elif anchor.status == "matched" and anchor.x is not None and anchor.y is not None:
+                    new_bounds = validate_coordinates(
+                        anchor.x, anchor.y, fresh.width, fresh.height,
+                        self.policy.edge_margin_px,
+                        origin_x=fresh.origin_x, origin_y=fresh.origin_y,
+                    )
+                    if not new_bounds:
+                        final_x, final_y = anchor.x, anchor.y
+                        regrounded = True
+                        self.regrounded_count += 1
+                        self.semantic_verified += 1
+                        semantic = SemanticResult(
+                            "verified",
+                            "visual_anchor_ncc",
+                            anchor.score,
+                            limitation=f"NCC re-grounded shift={anchor.shift_px:.1f}px",
+                        )
+                        reasons = [r for r in reasons if r != "target_moved"]
+                    else:
+                        reasons.append("visual_anchor_out_of_bounds")
+                elif anchor.status == "ambiguous":
+                    self.semantic_mismatches += 1
+                    reasons.append("visual_anchor_ambiguous")
+                elif anchor.status == "not_found":
+                    self.semantic_mismatches += 1
+                    reasons.append("visual_anchor_lost")
+                else:
+                    self.pixel_fallbacks += 1
+                    semantic = self._pixel_region_fallback(action, grounded_frame, fresh, semantic)
+                    if "target_region_changed" in semantic.reasons:
+                        reasons.append("target_region_changed")
             else:
                 self.pixel_fallbacks += 1
                 semantic = self._pixel_region_fallback(action, grounded_frame, fresh, semantic)

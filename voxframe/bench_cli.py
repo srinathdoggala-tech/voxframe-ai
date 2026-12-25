@@ -381,6 +381,8 @@ async def exp_live_model_synthetic(
             gemini_media_resolution=cfg.gemini_media_resolution,
             gemini_thinking_level=thinking_level or cfg.gemini_thinking_level,
         )
+        # Pre-warm TCP+TLS keep-alive socket (zero token cost, removes cold handshake spike).
+        model.warmup()
     else:
         model = make_model(real=True, provider=provider)
     if not isinstance(model, OpenAICompatibleVisionModel):
@@ -529,6 +531,207 @@ async def exp_live_model_synthetic(
         model.close()
 
 
+async def exp_live_e2e_4loop(
+    provider: str | None = None,
+    *,
+    model_name: str | None = None,
+    thinking_level: str | None = None,
+) -> dict[str, Any]:
+    """Run the FULL 4-loop VoxFrameAgent with REAL live Gemini + REAL rendered PNGs.
+
+    Zero private desktop screenshots uploaded and zero physical cursor movement
+    (dry-run SafeExecutor with VisualAnchor NCC enabled, no element dict leaked).
+    Tests: (1) normal click, (2) mid-sentence correction cancelling live HTTP,
+    (3) mid-inference UI shift re-grounded purely from pixels via NCC.
+    """
+    from .asr import TextInputASR
+    from .screen import ScreenSource
+    from .types import TranscriptEvent
+
+    cfg = VoxFrameConfig.from_env(provider_override=provider)
+    if not cfg.api_key or cfg.model_provider == "mock":
+        return {"status": "not_run", "reason": "No live model API key configured."}
+
+    class DynamicSceneSource(ScreenSource):
+        name = "synthetic-pixels-live"
+
+        def __init__(self, scene) -> None:
+            self.scene = scene
+            self._seq = 0
+            self._ver = 1
+
+        def set_scene(self, scene) -> None:
+            self.scene = scene
+            self._ver += 1
+
+        def capture(self):
+            self._seq += 1
+            cap = self.scene.to_captured_frame(frame_id=self._seq, layout_version=self._ver)
+            # Strip oracle element dict so grounding AND re-grounding use pixels only!
+            from .types import CapturedFrame
+
+            return CapturedFrame(
+                frame_id=cap.frame_id,
+                layout_version=cap.layout_version,
+                captured_at=time.monotonic(),
+                image_png=cap.image_png,
+                width=cap.width,
+                height=cap.height,
+                frame_hash=cap.frame_hash,
+                diff_score=0.5 if self._seq == 1 else 0.01,
+                source="synthetic-live-e2e",
+                elements={},
+            )
+
+    def _make_fast_model() -> OpenAICompatibleVisionModel:
+        m = OpenAICompatibleVisionModel(
+            api_key=cfg.api_key,
+            model=model_name or cfg.model,
+            base_url=cfg.base_url,
+            timeout=cfg.model_timeout_s,
+            http_backend=cfg.http_transport,
+            context_delta=False,
+            max_retries=cfg.model_max_retries,
+            base_retry_delay_s=cfg.base_retry_delay_s,
+            max_retry_delay_s=cfg.max_retry_delay_s,
+            cb_threshold=cfg.cb_threshold,
+            cb_reset_timeout_s=cfg.cb_reset_timeout_s,
+            max_image_dim=768,
+            jpeg_quality=75,
+            max_tokens=64,
+            output_format="dsl",
+            gemini_native=True,
+            gemini_media_resolution=cfg.gemini_media_resolution,
+            gemini_thinking_level=thinking_level or cfg.gemini_thinking_level,
+        )
+        m.warmup()
+        return m
+
+    scene_base = render_synthetic_scene("base")
+    scene_shift = render_synthetic_scene("shifted", shift_submit=(-160, -35))
+    model = _make_fast_model()
+    trials: list[dict[str, Any]] = []
+
+    try:
+        # Trial 1: basic click through full 4-loop agent
+        src1 = DynamicSceneSource(scene_base)
+        q1: asyncio.Queue = asyncio.Queue()
+        ag1 = VoxFrameAgent(
+            screen_source=src1,
+            model=model,
+            asr_provider=TextInputASR(queue=q1),
+            policy=SafetyPolicy(execute_real=False, enable_visual_anchor=True, max_pre_inference_frame_age_s=1.0, max_post_inference_frame_age_s=6.0),
+            fps=15.0,
+            diff_threshold=0.05,
+        )
+
+        async def _run_t1():
+            t0 = time.monotonic()
+            await q1.put(TranscriptEvent("click Save", True, 0.99, "text", 0.0, "u1"))
+            await asyncio.sleep(3.5)
+            await q1.put(None)
+            return t0
+
+        feeder1 = asyncio.create_task(_run_t1())
+        await ag1.run_continuous(duration=3.6)
+        await feeder1
+        acts1 = ag1.metrics.actions_executed
+        hit1 = bool(acts1 and scene_base.is_hit("save", acts1[-1]["x"], acts1[-1]["y"]))
+        lat1 = ag1.metrics.latencies.speech_onset_to_action_s.get(1)
+        trials.append({
+            "trial": "basic_click",
+            "target": "save",
+            "passed": hit1 and len(acts1) == 1,
+            "actions_executed": acts1,
+            "e2e_latency_s": round(lat1, 4) if lat1 is not None else None,
+            "ground_truth": list(scene_base.elements["save"]),
+        })
+
+        # Trial 2: mid-sentence correction while real Gemini HTTP is in flight
+        src2 = DynamicSceneSource(scene_base)
+        q2: asyncio.Queue = asyncio.Queue()
+        ag2 = VoxFrameAgent(
+            screen_source=src2,
+            model=model,
+            asr_provider=TextInputASR(queue=q2),
+            policy=SafetyPolicy(execute_real=False, enable_visual_anchor=True, max_pre_inference_frame_age_s=1.0, max_post_inference_frame_age_s=6.0),
+            fps=15.0,
+            diff_threshold=0.05,
+        )
+
+        async def _feed_t2():
+            await asyncio.sleep(0.15)
+            await q2.put(TranscriptEvent("click Submit", False, 0.9, "text", 0.0, "u2", True))
+            await asyncio.sleep(0.15)
+            await q2.put(TranscriptEvent("actually click Save", True, 0.99, "text", 0.15, "u2", False))
+            await asyncio.sleep(3.5)
+            await q2.put(None)
+
+        f2 = asyncio.create_task(_feed_t2())
+        await ag2.run_continuous(duration=4.0)
+        await f2
+        acts2 = ag2.metrics.actions_executed
+        only_save = len(acts2) == 1 and acts2[0]["target"].lower() == "save" and scene_base.is_hit("save", acts2[0]["x"], acts2[0]["y"])
+        trials.append({
+            "trial": "mid_sentence_correction",
+            "passed": only_save and ag2.metrics.cancelled_inferences >= 1,
+            "cancelled_inferences": ag2.metrics.cancelled_inferences,
+            "actions_executed": acts2,
+            "stale_submit_blocked": all(a["target"].lower() != "submit" for a in acts2),
+            "e2e_save_latency_s": round(next(iter(ag2.metrics.latencies.speech_onset_to_action_s.values()), 0.0), 4) or None,
+        })
+
+        # Trial 3: UI shifts mid-inference — pixel-only NCC VisualAnchor re-grounds!
+        src3 = DynamicSceneSource(scene_base)
+        q3: asyncio.Queue = asyncio.Queue()
+        ag3 = VoxFrameAgent(
+            screen_source=src3,
+            model=model,
+            asr_provider=TextInputASR(queue=q3),
+            policy=SafetyPolicy(execute_real=False, enable_visual_anchor=True, max_pre_inference_frame_age_s=1.0, max_post_inference_frame_age_s=6.0),
+            fps=15.0,
+            diff_threshold=0.05,
+        )
+
+        async def _feed_t3():
+            await asyncio.sleep(0.15)
+            await q3.put(TranscriptEvent("click Submit", True, 0.99, "text", 0.0, "u3"))
+            await asyncio.sleep(0.25)
+            # Shift Submit button (-160, -35) px while live Gemini request is in flight!
+            src3.set_scene(scene_shift)
+            await asyncio.sleep(3.8)
+            await q3.put(None)
+
+        f3 = asyncio.create_task(_feed_t3())
+        await ag3.run_continuous(duration=4.5)
+        await f3
+        acts3 = ag3.metrics.actions_executed
+        hit_new = bool(acts3 and scene_shift.is_hit("submit", acts3[-1]["x"], acts3[-1]["y"]))
+        trials.append({
+            "trial": "ui_shift_ncc_reground",
+            "passed": hit_new,
+            "regrounded_actions": ag3.executor.regrounded_count,
+            "actions_executed": acts3,
+            "old_gt": list(scene_base.elements["submit"]),
+            "new_gt": list(scene_shift.elements["submit"]),
+        })
+
+        passed_n = sum(1 for t in trials if t["passed"])
+        return {
+            "label": "REAL_4LOOP_LIVE_GEMINI_SYNTHETIC_E2E",
+            "status": "measured",
+            "provider": cfg.model_provider,
+            "model": model.model,
+            "passed": f"{passed_n}/{len(trials)}",
+            "trials": trials,
+            "cache_stats": model.cache_stats(),
+            "connection_stats": model.connection_stats(),
+            "estimated_cost_usd": model.estimated_cost_usd,
+        }
+    finally:
+        model.close()
+
+
 def generate_charts(results: dict[str, Any], out_dir: Path) -> list[str]:
     try:
         import matplotlib
@@ -653,6 +856,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-capture", action="store_true", help="skip real local screen capture benchmark")
     parser.add_argument("--live-model", action="store_true", help="run live VLM benchmark on synthetic UI PNGs")
     parser.add_argument("--live-only", action="store_true", help="run ONLY the live VLM benchmark on synthetic UI PNGs")
+    parser.add_argument("--live-e2e", action="store_true", help="run full 4-loop VoxFrameAgent with real live Gemini + NCC re-grounding on synthetic PNGs (dry-run)")
     parser.add_argument("--live-runs", type=int, default=5, help="number of live VLM calls on synthetic UI")
     parser.add_argument("--provider", default=None, help="provider preset for --live-model")
     parser.add_argument("--fast-gemini", action="store_true", help="use native Gemini REST + MEDIA_RESOLUTION_LOW + minimal thinking + 1-line DSL (768px JPEG)")
@@ -662,7 +866,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--charts-dir", default="charts", help="directory for generated charts")
     args = parser.parse_args(argv)
     if args.out is None:
-        args.out = "results_live_probe.json" if args.live_only else "results_voxframe.json"
+        if args.live_e2e:
+            args.out = "results_live_e2e_synthetic.json"
+        elif args.live_only:
+            args.out = "results_live_probe.json"
+        else:
+            args.out = "results_voxframe.json"
 
     async def _run_all() -> dict[str, Any]:
         scen = benchmark_scenario()
@@ -715,6 +924,19 @@ def main(argv: list[str] | None = None) -> int:
         }
 
     # Also add optional safe live-model-only mode so users can benchmark live API quickly.
+    if args.live_e2e:
+        e2e_res = asyncio.run(
+            exp_live_e2e_4loop(
+                provider=args.provider,
+                model_name=args.model,
+                thinking_level=args.thinking_level,
+            )
+        )
+        out_path = Path(args.out)
+        out_path.write_text(json.dumps({"environment": environment_metadata(), "live_e2e_4loop": e2e_res}, indent=2), encoding="utf-8")
+        print(json.dumps(e2e_res, indent=2))
+        return 0
+
     if args.live_only:
         live_res = asyncio.run(
             exp_live_model_synthetic(

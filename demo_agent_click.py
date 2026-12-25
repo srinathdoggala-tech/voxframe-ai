@@ -107,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
             execute_real=True,
             max_reground_dist_px=60.0,
             require_semantic=False,
+            enable_visual_anchor=args.live_model,
             max_pre_inference_frame_age_s=1.0,
             max_post_inference_frame_age_s=6.0,
         )

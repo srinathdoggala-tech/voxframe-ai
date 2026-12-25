@@ -860,6 +860,88 @@ class TestP0ModelFeaturesAndWiring(unittest.TestCase):
         self.assertTrue(res.receipt_verified)
         self.assertEqual(res.receipt_method, "post_click_region_diff")
 
+    def test_visual_anchor_ncc_regrounds_shifted_button_and_rejects_twins(self):
+        from voxframe.anchor import relocate_visual_anchor
+        from voxframe.synthetic_ui import render_synthetic_scene
+
+        base = render_synthetic_scene("base")
+        shifted = render_synthetic_scene("shifted", shift_submit=(-160, -35))
+        bx, by = base.elements["submit"]
+        nx, ny = shifted.elements["submit"]
+
+        m_same = relocate_visual_anchor(base.png_bytes, base.png_bytes, bx, by)
+        self.assertEqual(m_same.status, "unchanged")
+
+        m_move = relocate_visual_anchor(base.png_bytes, shifted.png_bytes, bx, by)
+        self.assertEqual(m_move.status, "matched")
+        self.assertTrue(shifted.is_hit("submit", m_move.x, m_move.y))
+        self.assertLessEqual(abs(m_move.x - nx) + abs(m_move.y - ny), 6)
+
+        # Twin identical buttons must refuse to guess (ambiguous).
+        import io
+        from PIL import Image, ImageDraw
+
+        def _make_btn(draw, cx, cy):
+            draw.rectangle((cx - 40, cy - 16, cx + 40, cy + 16), fill=(15, 118, 110), outline=(10, 80, 70), width=2)
+            draw.rectangle((cx - 16, cy - 4, cx + 16, cy + 4), fill=(255, 255, 255))
+
+        im1 = Image.new("RGB", (600, 300), (240, 244, 248))
+        _make_btn(ImageDraw.Draw(im1), 150, 150)
+        b1 = io.BytesIO()
+        im1.save(b1, format="PNG")
+
+        im2 = Image.new("RGB", (600, 300), (240, 244, 248))
+        d2 = ImageDraw.Draw(im2)
+        _make_btn(d2, 260, 150)
+        _make_btn(d2, 420, 150)
+        b2 = io.BytesIO()
+        im2.save(b2, format="PNG")
+
+        m_amb = relocate_visual_anchor(b1.getvalue(), b2.getvalue(), 150, 150)
+        self.assertEqual(m_amb.status, "ambiguous")
+
+    def test_blocked_hotkeys_key_allowlist_type_cap_and_warmup(self):
+        inp = RecordingInput()
+        ex = SafeExecutor(policy=SafetyPolicy(execute_real=True), input_backend=inp, current_generation=lambda: 1)
+        for combo in (("win", "r"), ("meta", "r"), ("ctrl", "alt", "del"), ("ctrl", "shift", "esc"), ("shift", "delete")):
+            r = ex.execute_action(Action("h", 1, "hotkey", "bad", keys=combo, confidence=0.95))
+            self.assertEqual(r.status, "aborted")
+            self.assertIn("blocked_hotkey", r.reasons)
+
+        r_badk = ex.execute_action(Action("k", 1, "press_key", "bad", key="launch_shell", confidence=0.95))
+        self.assertIn("key_not_allowed", r_badk.reasons)
+
+        r_long = ex.execute_action(Action("t", 1, "type", "", text="x" * 501, confidence=0.95))
+        self.assertIn("type_text_too_long", r_long.reasons)
+        self.assertEqual(inp.events, [])
+
+        # Confirm safe hotkey still executes.
+        r_ok = ex.execute_action(Action("ok", 1, "hotkey", "save", keys=("ctrl", "s"), confidence=0.95))
+        self.assertEqual(r_ok.status, "executed")
+
+        # Warmup preconnect against local loopback HTTP server succeeds without tokens.
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, _fmt, *_args):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        m = OpenAICompatibleVisionModel(api_key="t", model="gpt-4o-mini", base_url=f"http://127.0.0.1:{srv.server_address[1]}/v1")
+        try:
+            self.assertTrue(m.warmup(timeout=2.0))
+        finally:
+            m.close()
+            srv.shutdown()
+            srv.server_close()
+
 
 async def _drain_with_token(model, frame, token):
     instr = Instruction(token.generation_id, "click", "save", "click Save", 0.0, is_final=True)

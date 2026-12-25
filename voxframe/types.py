@@ -315,6 +315,15 @@ class SafetyPolicy:
     auto_reground_from_semantic: bool = False
     allow_reground_min_confidence: float = 0.85
     check_occlusion: bool = False
+    enable_visual_anchor: bool = False
+    max_type_chars: int = 500
+    blocked_hotkeys: frozenset[frozenset[str]] = frozenset({
+        frozenset({"meta", "r"}),
+        frozenset({"alt", "f4"}),
+        frozenset({"ctrl", "alt", "delete"}),
+        frozenset({"ctrl", "shift", "escape"}),
+        frozenset({"shift", "delete"}),
+    })
     destructive_keywords: frozenset[str] = frozenset({
         "delete", "remove", "erase", "wipe", "format", "shutdown", "restart",
         "reboot", "uninstall", "terminate", "kill", "pay", "purchase", "buy",

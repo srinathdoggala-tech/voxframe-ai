@@ -52,6 +52,7 @@ async def _run_real(args: argparse.Namespace) -> int:
         allow_destructive=True if args.allow_destructive else None,
         auto_reground_from_semantic=args.auto_reground,
         check_occlusion=True if args.check_occlusion else None,
+        enable_visual_anchor=True if args.visual_anchor else None,
     )
     mode_label = "REAL EXECUTION ENABLED" if exec_real else "REAL OBSERVATION + DRY-RUN (safe default)"
     print("=================================================================")
@@ -169,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-pre-frame-age", type=float, default=None, help="max frame age before inference starts (s)")
     parser.add_argument("--max-post-frame-age", type=float, default=None, help="max grounded frame age after inference (s)")
     parser.add_argument("--check-occlusion", action="store_true", help="abort real Win32 clicks if another window covers target")
+    parser.add_argument("--visual-anchor", action="store_true", help="enable pure-NumPy NCC visual anchor re-grounding when UIA/OCR unavailable")
     parser.add_argument("--require-semantic", action="store_true", help="abort when semantic identity cannot be verified")
     parser.add_argument("--auto-reground", action="store_true", help="re-center directly on high-confidence semantic match")
     parser.add_argument("--webrtc-fake", action="store_true", help="run stdlib fake-track WebRTC backpressure check")

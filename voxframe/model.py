@@ -947,6 +947,25 @@ class OpenAICompatibleVisionModel(VisionModel):
         if self.persistent_transport is not None:
             self.persistent_transport.close()
 
+    def warmup(self, timeout: float = 3.0) -> bool:
+        """Pre-establish a TCP+TLS keep-alive socket with zero token cost.
+
+        Eliminates cold DNS/TCP/TLS latency (~0.5-2.0s) from the first user request.
+        """
+        if self.persistent_transport is None:
+            return False
+        parsed = urllib.parse.urlsplit(self.base_url)
+        if not parsed.scheme or not parsed.netloc:
+            return False
+        origin = f"{parsed.scheme}://{parsed.netloc}/"
+        try:
+            client = self.persistent_transport._get_httpx_client()
+            with client.stream("HEAD", origin, timeout=timeout):
+                pass
+            return True
+        except Exception:
+            return False
+
     @staticmethod
     def _frame_signature(frame: Frame) -> str:
         if frame.image_png:
