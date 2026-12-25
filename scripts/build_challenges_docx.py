@@ -125,7 +125,7 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
                 "E. Retry & First-Frame Wake Bugs (Found in QA)",
                 "Failed generation kept attempted_generation set, gating out retries; instructions arriving before first frame cleared wake forever on static screens.",
                 "Reset attempted_generation on retryable errors; wake infer_loop when first frame arrives with a pending instruction.",
-                "Regression tests added and passing in tests_voxframe (40/40).",
+                "Regression tests added and passing in tests_voxframe (54/54).",
             ],
             [
                 "F. Safety, Prompt Injection & Semantic Collisions",
@@ -144,6 +144,30 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
                 "Superseded mind-changes allowed SequentialBaselineAgent to count 69/58 tasks in multi-seed when scored against its own lagged generation ID.",
                 "Added ground-truth user intent tracking on SimulatedWorld updated solely by ScenarioDriver, matched intended tasks chronologically at most once, and upgraded strong sequential revalidation to also inspect arrived transcripts.",
                 "tasks_completed strictly bounded <= total/total; traditional sequential accurately records 3 stale actions (2 moves + 1 superseded cancel) while strong sequential achieves 0 stale.",
+            ],
+            [
+                "I. Sub-1s Latency Without Changing the Model",
+                "OpenAI-compat shim + default high image resolution + thinking tokens + verbose 73-token JSON pushed gemini-3.5-flash-lite to 1.390s (v1) and 3.719s (n=20) warm p50.",
+                "Added native Gemini REST streamGenerateContent?alt=sse (x-goog-api-key header, never URL), MEDIA_RESOLUTION_LOW, thinkingLevel: MINIMAL (or thinkingBudget: 0), 768px JPEG, and terse 1-line DSL (click <label> <x> <y>).",
+                "Same model (n=10, results_live_fast_gemini.json): 10/10 hits, warm p50 0.968s (min 0.719s, 5/9 <1.0s), 401 in / 9.6 out tokens (-71.9% / -86.9%), 1 TCP socket reused 9x, $0.000439 total.",
+            ],
+            [
+                "J. Negative Results Disclosed (v3 Truncation & Ollama OOM)",
+                "Capping OpenAI-compat Gemini at max_tokens=256 truncated JSON mid-stream; local gemma4:latest exceeded host memory.",
+                "Kept VOXFRAME_MAX_IMAGE_DIM=0, JPEG=0, MAX_TOKENS=0 as safe defaults for JSON mode; circuit breaker opened cleanly on Ollama startup failures.",
+                "v3: 4/5 hits (Run 1 truncated, 4.35 px err, 4.531s p50); Ollama: 0/5 OOM/timeout, CB state='open' verified.",
+            ],
+            [
+                "K. Resilience, Anthropic & Persistent Windows UIA",
+                "Early P0 edits left missing Anthropic methods, /v1/v1/messages path bug, undefined self.log on retry, non-cancellable retry sleep, and ~1.1s per-query PowerShell spawn cost.",
+                "Implemented _build_anthropic_payload + merged SSE usage, fixed URL normalization, switched to logging + cancellable backoff + HTTP Retry-After + thread-safe half-open CB, and reused one persistent PowerShell UIA host (Descendants).",
+                "54/54 tests incl. loopback httpx reuse & Retry-After; UIA 1,015.4 ms cold -> 109.8-110.7 ms warm (~9.2x faster).",
+            ],
+            [
+                "L. Post-Click Receipt & Vanish-Button Latch",
+                "Clicking a button that closes a dialog caused re-inference; post-click receipt diff inspected pre-reground (action.x, action.y) instead of clicked (final_x, final_y).",
+                "Added finished_generations latch, _need_fresh_frame anti-stall refresh, opt-in Win32 ctypes occlusion check + release_stuck_inputs(), and switched receipt check to (final_x, final_y).",
+                "Regression tests confirm zero vanish re-inference, zero static-screen stall, and re-grounded receipt verification.",
             ],
         ],
     )
@@ -258,13 +282,36 @@ def build_docx(results_path: Path, charts_dir: Path, out_path: Path) -> None:
     else:
         doc.add_paragraph(f"Live model benchmark not run: {live.get('reason', 'no API key / error')}")
 
+    fast_path = results_path.parent / "results_live_fast_gemini.json"
+    if fast_path.exists():
+        fast = json.loads(fast_path.read_text(encoding="utf-8"))["live_model_synthetic_ui"]
+        _add_heading(doc, "6.3 Same-Model Sub-1.0s Optimization (--fast-gemini, n=10)", 2)
+        doc.add_paragraph(
+            "Same gemini-3.5-flash-lite model with native streamGenerateContent?alt=sse (x-goog-api-key header), "
+            "MEDIA_RESOLUTION_LOW, thinkingLevel=MINIMAL, 768px JPEG, and 1-line DSL:"
+        )
+        _add_table(
+            doc,
+            ["Metric", "OpenAI-Compat v1 (n=5)", "Native Fast DSL (n=10)"],
+            [
+                ["Hit rate", f"{live['hits']}", f"{fast['hits']}"],
+                ["Warm action-token p50 (s)", f"{live['action_token_s_warm']['p50']}", f"{fast['action_token_s_warm']['p50']} (min {fast['action_token_s_warm']['min']})"],
+                ["Warm < 1.0s rate", "0/4 (0%)", "5/9 (55.6%)"],
+                ["Mean prompt / output tokens", f"{live['cache_stats']['prompt_tokens'] // 5} / {live['cache_stats']['completion_tokens'] / 5:.1f}", f"{fast['cache_stats']['prompt_tokens'] // 10} / {fast['cache_stats']['completion_tokens'] / 10:.1f}"],
+                ["Mean / max pixel error (px)", f"{live['pixel_error_px']['mean']} / {live['pixel_error_px']['max']}", f"{fast['pixel_error_px']['mean']} / {fast['pixel_error_px']['max']}"],
+                ["httpx TCP created / reused", "N/A", f"{fast['connection_stats']['connections_created']} / {fast['connection_stats']['connections_reused']}"],
+                ["Estimated total cost (USD)", "null", f"${fast['estimated_cost_usd']}"],
+            ],
+        )
+
     # 7. Trade-offs & Remaining Limitations
     _add_heading(doc, "7. Trade-Offs, Limitations & Lessons Learned", 1)
     bullets = [
-        "Pre-click revalidation alone eliminates stale clicks even in sequential mode — proving concurrency's extra value lies in cancellation, call gating, and avoiding serialized voice/frame stalls, not merely catching moved targets.",
-        "Windows UI Automation via PowerShell subprocess works with zero dependencies but costs ~1.1 s per query on cold startup; installing pywinauto or an in-process COM wrapper is required for sub-100 ms semantic verification.",
-        "Optional real-world hardware backends (mss, pyautogui, Vosk/Whisper, sounddevice, tesseract, aiortc) were not installed in this environment; fake-track and fake-transport tests verify adapters honestly without claiming unmeasured live performance.",
-        "Early SSE stream exit reduces action latency but can miss provider usage chunks sent at stream termination.",
+        "Protocol, resolution, thinking-level, and output-format optimization eliminated ~74% of latency vs n=20 OpenAI-compat JSON (3.719s -> 0.968s warm p50) and ~72% of input tokens without changing the underlying model — though pixel offset rose from 0.2 px to 5.98 px mean (all 10/10 hit inside box).",
+        "Pre-click revalidation alone eliminates stale clicks even in sequential mode — proving concurrency's extra value lies in cancellation, call gating, and avoiding serialized voice/frame stalls.",
+        "Persistent Windows UI Automation via PowerShell host cuts warm queries from 1,015.4 ms cold to 109.8-110.7 ms warm (~9.2x) with zero pip deps; non-UIA canvases still rely on vision grounding or OCR.",
+        "Local Ollama gemma4:latest OOM'd/timed out on this host (ollama_latency.json, 0/5), validating circuit-breaker protection.",
+        "Optional real-world hardware paths (live mic ASR benchmark artifact, Anthropic live key, OCR/template backends, wire aiortc WebRTC, and recording demo_agent_click.py --live-model) remain honestly disclosed as pending.",
         "Always run ablation variants sequentially (isolated) rather than with asyncio.gather so competing tasks do not pollute timing percentiles.",
     ]
     for b in bullets:

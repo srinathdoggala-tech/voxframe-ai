@@ -31,10 +31,10 @@ flowchart LR
     SCR --> OBS["1. observe_loop\n(thread-offloaded capture +\nhybrid diff BEFORE PNG encode)"]
     MIC --> LIS["2. listen_loop\n(partial/final intents +\nstop/cancel + corrections)"]
 
-    OBS -->|"capacity-1\nLatestFrameMailbox\n(drop stale, track age)"| INF["3. infer_loop\n(diff + relevance gating +\nstreaming SSE + early exit)"]
-    LIS -->|"atomic generation_id bump\n+ CancellationToken.cancel()"| INF
+    OBS -->|"capacity-1 LatestFrameMailbox (drop stale, track age)"| INF["3. infer_loop (gating, native SSE/DSL or JSON, early exit)"]
+    LIS -->|"atomic generation_id bump + CancellationToken.cancel()"| INF
 
-    INF -->|"bounded action_queue\n(action, EXACT grounded_frame)"| EXE["4. execute_loop\n(SafeExecutor: fresh re-capture,\ngeneration, bounds, policy,\nsemantic re-grounding)"]
+    INF -->|"bounded action_queue (action, EXACT grounded_frame)"| EXE["4. execute_loop (SafeExecutor: fresh re-capture, bounds, semantic, post-click receipt)"]
 
     EXE -->|"dry-run default\nor opt-in OS input"| Desktop
     EXE -.->|"abort + wake\n(re-ground on latest)"| INF
@@ -46,16 +46,16 @@ flowchart LR
 
 | Module | Primary Types | Responsibility |
 |---|---|---|
-| `voxframe/config.py` | `VoxFrameConfig`, `estimate_cost_usd` | Centralized env-only config (`auto`/`openai`/`gemini`/`anthropic`/`compatible`/`mock`), redacted summaries, optional USD cost estimation |
-| `voxframe/types.py` | `Frame`, `CapturedFrame`, `Action`, `Instruction`, `Intent`, `SafetyPolicy`, `ExecutionResult`, `CancellationToken`, `LatestFrameMailbox` | Immutable versioned frames, full structured action schema, thread-safe capacity-1 mailbox with age percentiles, callback-assisted cancellation token |
+| `voxframe/config.py` | `VoxFrameConfig`, `estimate_cost_usd` | Centralized env-only config (`auto`/`openai`/`gemini`/`anthropic`/`compatible`/`mock`), `to_policy()`, retry/CB/image/DSL knobs, redacted summaries, optional USD cost estimation |
+| `voxframe/types.py` | `Frame`, `CapturedFrame`, `Action`, `Instruction`, `Intent`, `SafetyPolicy`, `ExecutionResult`, `CancellationToken`, `LatestFrameMailbox` | Immutable versioned frames, pre/post-inference frame age bounds, `receipt_verified`, thread-safe capacity-1 mailbox with age percentiles, callback-assisted cancellation token |
 | `voxframe/intent.py` | `parse_intent`, `looks_like_prompt_injection` | Deterministic intent parser handling `click`, `type`, `press_key`, `scroll`, `hotkey`, standalone `stop`/`abort`, corrections (`"no, save"`), negations, ambiguity refusal, partials, and untrusted-text injection detection |
 | `voxframe/screen.py` | `RealScreenSource`, `SimulatedWorld`, `compute_hybrid_diff` | Thread-local `mss` / Pillow `ImageGrab` / `pyautogui` capture, Windows DPI awareness, virtual desktop offsets, raw-pixel `32×18` MAE + 64-bit average hash computed *before* PNG encoding, optional PNG cache skip on unchanged frames |
 | `voxframe/asr.py` | `TextInputASR`, `VoskASR`, `FasterWhisperASR`, `OpenAIWhisperASR`, `SpeechRecognitionASR` | Normalized `TranscriptEvent` streaming; explicit `is_true_streaming_partial` flag; bounded `ChunkedASR` with RMS silence reset and max-buffer cap; keep-alive Whisper HTTP client |
-| `voxframe/elements.py` | `WindowsUIAPowerShellProvider`, `UITreeElementProvider`, `OCRElementProvider`, `TemplateElementProvider`, `StaticElementMapProvider` | Semantic UI element extraction with bounded tree walks and safe label matching (prevents `"save"` colliding with `"do not save"` or `"save and delete"`) |
-| `voxframe/model.py` | `MockStreamingModel`, `OpenAICompatibleVisionModel`, `PersistentHTTPTransport` | Byte-stable prompt prefix, untrusted screen framing, string-aware SSE JSON extraction, commit-on-success context delta, capped keep-alive pool with idle TTL, honest `found: false` contract, usage & cost tracking |
-| `voxframe/executor.py` | `SafeExecutor`, `validate_coordinates`, `RecordingInput`, `PyAutoGuiInput` | Dry-run default, action allowlist, destructive-keyword guard, virtual-screen bounds & edge margin, generation re-check post-capture, frame-age limit, semantic verification with opt-in safe re-grounding, multi-action dispatch |
-| `voxframe/agent.py` | `VoxFrameAgent`, `SequentialBaselineAgent`, `should_infer`, `validate_action_candidate` | Orchestrates the 4 concurrent loops (and configurable fair sequential baseline), atomic generation ownership, repeat-command support, pause/resume/stop lifecycle |
-| `voxframe/webrtc.py` | `WebRTCScreenSource`, `WebRTCAudioMic`, signaling channels | Optional WebRTC track integration feeding mailbox + ASR (`aiortc` lazy import; stdlib fake-track verification clearly labeled as non-wire) |
+| `voxframe/elements.py` | `WindowsUIAPowerShellProvider`, `UITreeElementProvider`, `OCRElementProvider`, `TemplateElementProvider`, `StaticElementMapProvider` | Persistent PowerShell UIA host (`Descendants` of focused window, sentinel framing, auto-restart; `1,015 ms` cold → `110 ms` warm), bounded tree walks, safe negation-aware label matching |
+| `voxframe/model.py` | `MockStreamingModel`, `OpenAICompatibleVisionModel`, `PersistentHTTPTransport`, `extract_action_dsl`, `extract_action_json`, `prepare_image_payload` | Native Gemini REST (`x-goog-api-key`, `MEDIA_RESOLUTION_LOW`, `thinkingLevel: MINIMAL` / `thinkingBudget: 0`, 1-line DSL), OpenAI + Anthropic Messages (`/v1/messages`, merged usage), `raw_decode` JSON, optional image resize/JPEG + coord rescaling, commit-on-success delta, `httpx` TCP-reuse tracing, cancellable backoff + `Retry-After`, thread-safe closed/open/half-open CB |
+| `voxframe/executor.py` | `SafeExecutor`, `validate_coordinates`, `RecordingInput`, `PyAutoGuiInput` | Dry-run default, action allowlist, destructive-keyword guard, virtual-screen bounds & edge margin, post-capture generation re-check, opt-in Win32 `ctypes` foreground occlusion guard, `release_stuck_inputs()`, post-click receipt verification at `(final_x, final_y)` |
+| `voxframe/agent.py` | `VoxFrameAgent`, `SequentialBaselineAgent`, `should_infer`, `validate_action_candidate` | Orchestrates the 4 concurrent loops (and fair sequential baseline), atomic generation ownership, `finished_generations` vanish-button latch, `_need_fresh_frame` anti-stall refresh, repeat-command support, pause/resume/stop lifecycle |
+| `voxframe/webrtc.py` | `WebRTCScreenSource`, `WebRTCAudioMic`, signaling channels | Optional WebRTC track integration feeding mailbox + ASR (`aiortc` lazy import, `MediaStreamError` shutdown, planar stereo `(channels, samples)` downmix; stdlib fake-track checks clearly labeled non-wire) |
 | `voxframe/synthetic_ui.py` | `render_synthetic_scene` | Privacy-safe synthetic desktop PNG generator with exact ground-truth hit-boxes for live VLM benchmarking without uploading private screenshots |
 
 ---
@@ -121,6 +121,19 @@ sequenceDiagram
 - **Decision:** Compute the 64-bit average hash and `32×18` grayscale MAE grid on the raw RGB frame *before* zlib PNG compression, caching the last encoded PNG when unchanged.
 - **Why:** Eliminates redundant PNG encoding + decoding CPU work on idle desktops while catching small localized shifts that 8×8 average hash misses.
 
+### 5.8 Native Gemini Fast DSL & Protocol Separation (`--fast-gemini`)
+- **Decision:** Support Gemini's native `streamGenerateContent?alt=sse` endpoint (`x-goog-api-key` header, never URL query string) with `MEDIA_RESOLUTION_LOW`, `thinkingLevel: MINIMAL` (or `thinkingBudget: 0`), `768px` JPEG, and a terse single-line DSL (`click <label> <x> <y>`) alongside full JSON (`json.JSONDecoder.raw_decode`) and Anthropic Messages (`/v1/messages`, merged `message_start` + `message_delta` usage).
+- **Why:** On the **exact same `gemini-3.5-flash-lite` model**, dropping the OpenAI-compat shim, image-token overhead, thinking tokens, and verbose JSON cut warm p50 from **`3.719s` (`1.390s` baseline) → `0.968s`**, input tokens **`−71.9%`**, and output tokens **`−86.9%`**.
+
+### 5.9 Pre/Post Frame Age, Vanish-Button Latch & Resilience
+- **Pre/post age split:** Tight `max_pre_inference_frame_age_s` (`0.5s`) drops stale queued frames before inference and sets `_need_fresh_frame` so `observe_loop` supplies a fresh frame even on a static screen without burning retry budget; looser `max_post_inference_frame_age_s` (`5.0s`) accommodates remote API RTT.
+- **Vanish-button latch:** `finished_generations` latches executed `generation_id`s so closing a modal/dialog after clicking its button never triggers a spurious re-inference.
+- **Cancellable backoff + circuit breaker:** Exponential backoff reads HTTP `Retry-After` headers directly on `ModelAdapterError`, wakes immediately on `CancellationToken`, disables retries once `action_emitted` is true, and transitions a thread-safe breaker through `closed → open → half_open` (single probe).
+
+### 5.10 Persistent Windows UIA Host & Post-Click Receipt Check
+- **Decision:** Keep one PowerShell `.NET UIAutomationClient` process alive over stdin/stdout (sentinel framing + crash/timeout restart) walking focused-window `Descendants`. After real pointer execution, `SafeExecutor` re-captures and checks local pixel delta at **`(final_x, final_y)`** (including re-grounded coordinates).
+- **Why:** Cuts warm UIA queries from **`1,015.4 ms` cold → `109.8–110.7 ms` warm** (~9.2× faster) with zero pip dependencies and records auditable post-click receipts.
+
 ---
 
 ## 6. Security & Safety Model
@@ -136,7 +149,7 @@ sequenceDiagram
 ## 7. Known Limitations
 
 1. **Deterministic intent parser:** `parse_intent` uses explicit rules for negation/correction/ambiguity/commands rather than an LLM intent classifier. Subtle natural phrasing outside supported verbs falls back to `none`.
-2. **Windows UIA subprocess latency:** The zero-dependency `WindowsUIAPowerShellProvider` spawns `powershell.exe` (~1.1 s per query on this host). For sub-100 ms semantic verification on Windows, install `pywinauto` or write an in-process COM UIA extension.
-3. **Optional audio/capture/WebRTC dependencies:** `mss`, `pyautogui`, `vosk`, `faster-whisper`, `sounddevice`, `pytesseract`, `opencv-python`, and `aiortc` are optional and not installed in this Python environment.
-4. **Early exit vs usage chunks:** SSE usage reports arrive at the end of a stream; exiting immediately upon extracting the action JSON saves latency but may skip observing provider token usage on that call.
-5. **Simulated vs real latency:** Simulation metrics use chosen mock timing assumptions (`450 ms` total / `220 ms` action) and must never be conflated with live VLM or desktop benchmarks.
+2. **Windows UIA cold start & custom toolkits:** Persistent `WindowsUIAPowerShellProvider` is fast warm (`110 ms`) after a `1,015 ms` cold start, but apps using custom non-UIA canvases (some Tkinter/game widgets) still rely on vision grounding or OCR.
+3. **Optional hardware/media paths:** Live microphone ASR (`sounddevice` + `vosk`), Anthropic API key execution, OCR/template providers, and wire `aiortc` WebRTC have no committed live-run artifacts; `demo_agent_click.py --live-model` is implemented for real Gemini → OS click verification while `demo.webm` currently shows the standalone `demo_physical_click.py` smoke click.
+4. **Early exit vs usage chunks:** SSE usage reports arrive at the end of a stream; exiting immediately upon extracting the action saves latency but may skip observing provider token usage on that call.
+5. **Simulated vs real latency:** Simulation metrics use chosen mock timing assumptions (`450 ms` total / `220 ms` action) and must never be conflated with live VLM or desktop benchmarks. Local Ollama (`gemma4:latest`) OOM'd on this host (`ollama_latency.json`).

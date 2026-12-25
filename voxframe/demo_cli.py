@@ -84,7 +84,32 @@ async def _run_real(args: argparse.Namespace) -> int:
             source.close()
             return 2
 
-    model = make_model(real=args.real_model, provider=args.provider)
+    if args.fast_gemini:
+        from .model import OpenAICompatibleVisionModel
+
+        model = OpenAICompatibleVisionModel(
+            api_key=cfg.api_key,
+            model=args.model or cfg.model,
+            base_url=cfg.base_url,
+            timeout=cfg.model_timeout_s,
+            http_backend=cfg.http_transport,
+            prompt_cache=cfg.prompt_cache_mode,
+            context_delta=False,
+            max_retries=cfg.model_max_retries,
+            base_retry_delay_s=cfg.base_retry_delay_s,
+            max_retry_delay_s=cfg.max_retry_delay_s,
+            cb_threshold=cfg.cb_threshold,
+            cb_reset_timeout_s=cfg.cb_reset_timeout_s,
+            max_image_dim=768,
+            jpeg_quality=75,
+            max_tokens=64,
+            output_format="dsl",
+            gemini_native=True,
+            gemini_media_resolution=cfg.gemini_media_resolution,
+            gemini_thinking_level=cfg.gemini_thinking_level,
+        )
+    else:
+        model = make_model(real=args.real_model, provider=args.provider)
     print(f"Model: {type(model).__name__} | ASR: {asr.name} (true_partials={asr.supports_true_partials}) | Elements: {args.element_provider}")
     if args.asr == "text" and not args.instruction and not args.input_file:
         print("Type commands (one per line; end with '...' for partial, 'stop' to cancel).")
@@ -123,6 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="VoxFrame AI — real-time multimodal computer-use agent")
     parser.add_argument("--real", action="store_true", help="run continuous desktop observation mode (dry-run default)")
     parser.add_argument("--real-model", action="store_true", help="enable live vision-language API adapter in --real mode")
+    parser.add_argument("--fast-gemini", action="store_true", help="enable native Gemini REST + MEDIA_RESOLUTION_LOW + minimal thinking + 1-line DSL")
+    parser.add_argument("--model", default=None, help="override model name for --fast-gemini")
     parser.add_argument("--provider", default=None, help="model provider preset: auto|openai|gemini|anthropic|compatible|mock")
     parser.add_argument("--execute", action="store_true", help="OPT-IN: allow physical OS mouse/keyboard input")
     parser.add_argument("--allow-destructive", action="store_true", help="disable destructive keyword block (NOT recommended)")

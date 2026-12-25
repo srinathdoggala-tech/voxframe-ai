@@ -114,6 +114,10 @@ class VoxFrameConfig:
     max_image_dim: int = 0
     jpeg_quality: int = 0
     max_tokens: int = 0
+    output_format: str = "json"
+    gemini_native: bool = False
+    gemini_media_resolution: str = "MEDIA_RESOLUTION_LOW"
+    gemini_thinking_level: str = "MINIMAL"
     capture_fps: float = 15.0
     diff_threshold: float = 0.08
     monitor_index: int = 1
@@ -196,6 +200,14 @@ class VoxFrameConfig:
             max_image_dim=_env_int("VOXFRAME_MAX_IMAGE_DIM", 0),
             jpeg_quality=_env_int("VOXFRAME_JPEG_QUALITY", 0),
             max_tokens=_env_int("VOXFRAME_MAX_TOKENS", 0),
+            output_format=os.environ.get("VOXFRAME_OUTPUT_FORMAT", "json").strip().lower(),
+            gemini_native=_env_bool("VOXFRAME_GEMINI_NATIVE", False),
+            gemini_media_resolution=os.environ.get(
+                "VOXFRAME_GEMINI_MEDIA_RESOLUTION", "MEDIA_RESOLUTION_LOW"
+            ).strip(),
+            gemini_thinking_level=os.environ.get(
+                "VOXFRAME_GEMINI_THINKING_LEVEL", "MINIMAL"
+            ).strip(),
             capture_fps=float(os.environ.get("VOXFRAME_CAPTURE_FPS", "15.0")),
             diff_threshold=float(os.environ.get("VOXFRAME_DIFF_THRESHOLD", "0.08")),
             monitor_index=int(os.environ.get("VOXFRAME_MONITOR_INDEX", "1")),
@@ -243,6 +255,8 @@ class VoxFrameConfig:
             "max_image_dim": self.max_image_dim,
             "jpeg_quality": self.jpeg_quality,
             "max_tokens": self.max_tokens,
+            "output_format": self.output_format,
+            "gemini_native": self.gemini_native,
             "max_pre_inference_frame_age_s": self.max_pre_inference_frame_age_s,
             "max_post_inference_frame_age_s": self.max_post_inference_frame_age_s,
             "capture_fps": self.capture_fps,

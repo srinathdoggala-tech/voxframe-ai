@@ -750,6 +750,116 @@ class TestP0ModelFeaturesAndWiring(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(written, ["results_live_probe.json"])
 
+    def test_dsl_parser_and_gemini_native_sse(self):
+        from voxframe.model import extract_action_dsl
+
+        self.assertIsNone(extract_action_dsl("click Save 500 731", final=False))
+        c1 = extract_action_dsl("click Save 500 731", final=True)
+        self.assertEqual(c1["action"], "click")
+        self.assertEqual((c1["target"]["label"], c1["target"]["x"], c1["target"]["y"]), ("Save", 500, 731))
+        c2 = extract_action_dsl('click "Sign In" 120 340\n', final=False)
+        self.assertEqual(c2["target"]["label"], "Sign In")
+        self.assertEqual(extract_action_dsl("type 100 200 hello world", final=True)["text"], "hello world")
+        self.assertEqual(extract_action_dsl("key enter", final=True)["key"], "enter")
+        self.assertEqual(extract_action_dsl("hotkey ctrl+s", final=True)["keys"], ["ctrl", "s"])
+        self.assertEqual(extract_action_dsl("scroll 0 -3", final=True)["scroll_dy"], -3)
+        self.assertFalse(extract_action_dsl("none", final=True)["found"])
+
+        seen: list[tuple[str, dict, dict]] = []
+
+        def gemini_native_transport(url, headers, payload, timeout):
+            del timeout
+            seen.append((url, headers, payload))
+            yield _sse_obj({
+                "candidates": [{"content": {"parts": [{"text": "internal thought", "thought": True}]}}],
+                "usageMetadata": {"promptTokenCount": 316, "candidatesTokenCount": 0, "thoughtsTokenCount": 0},
+            })
+            yield _sse_obj({
+                "candidates": [{"content": {"parts": [{"text": "click Save 500 731"}]}}],
+                "usageMetadata": {"promptTokenCount": 316, "candidatesTokenCount": 10, "thoughtsTokenCount": 0},
+            })
+
+        model = OpenAICompatibleVisionModel(
+            api_key="gem-secret",
+            model="gemini-3.5-flash-lite",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            transport=gemini_native_transport,
+            output_format="dsl",
+            gemini_native=True,
+            gemini_media_resolution="MEDIA_RESOLUTION_LOW",
+            gemini_thinking_level="MINIMAL",
+        )
+        frame = Frame(1, 1, time.monotonic(), {}, 1.0, image_png=b"PNG", width=1024, height=640)
+        instr = Instruction(1, "click", "save", "click Save", 0.0, is_final=True)
+
+        async def run():
+            return [c async for c in model.stream(frame, instr, CancellationToken(1))]
+
+        chunks = asyncio.run(run())
+        url, headers, payload = seen[0]
+        self.assertIn(":streamGenerateContent?alt=sse", url)
+        self.assertNotIn("gem-secret", url)
+        self.assertEqual(headers["x-goog-api-key"], "gem-secret")
+        self.assertEqual(payload["generationConfig"]["mediaResolution"], "MEDIA_RESOLUTION_LOW")
+        self.assertEqual(payload["generationConfig"]["thinkingConfig"], {"thinkingLevel": "MINIMAL"})
+        action = next(c["action"] for c in chunks if c["type"] == "action")
+        self.assertEqual((action.x, action.y), (512, 468))
+        self.assertEqual(model.usage_reports, 1)
+        self.assertEqual(model.prompt_tokens, 316)
+        self.assertEqual(model.completion_tokens, 10)
+
+    def test_post_click_receipt_uses_regrounded_coords(self):
+        from voxframe.types import CapturedFrame
+        from voxframe.screen import ScreenSource
+
+        class ChangingTargetSource(ScreenSource):
+            name = "changing-target"
+
+            def __init__(self) -> None:
+                self.n = 0
+
+            def capture(self) -> CapturedFrame:
+                self.n += 1
+                from PIL import Image
+                import io
+
+                # Original (720, 600) stays white always; regrounded (500, 420) button flips black after click!
+                img = Image.new("RGB", (1024, 768), (255, 255, 255))
+                if self.n >= 2:
+                    for x in range(470, 531):
+                        for y in range(400, 441):
+                            img.putpixel((x, y), (0, 0, 0))
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                return CapturedFrame(
+                    frame_id=self.n,
+                    layout_version=self.n,
+                    captured_at=time.monotonic(),
+                    image_png=buf.getvalue(),
+                    width=1024,
+                    height=768,
+                    frame_hash=f"{self.n:016x}",
+                    diff_score=0.5,
+                    source="test",
+                    elements={"save": (500, 420)},
+                )
+
+        sem = StaticElementMapProvider([Element("Save", 500, 420, confidence=0.95, source="static")])
+        inp = RecordingInput()
+        ex = SafeExecutor(
+            screen_source=ChangingTargetSource(),
+            policy=SafetyPolicy(execute_real=True, auto_reground_from_semantic=True),
+            input_backend=inp,
+            current_generation=lambda: 1,
+            element_provider=sem,
+        )
+        res = ex.execute_action(Action("r1", 1, "click", "save", 720, 600, confidence=0.95))
+        self.assertEqual(res.status, "executed")
+        self.assertTrue(res.regrounded)
+        self.assertEqual((res.final_x, res.final_y), (500, 420))
+        self.assertTrue(res.receipt_verified)
+        self.assertEqual(res.receipt_method, "post_click_region_diff")
+
 
 async def _drain_with_token(model, frame, token):
     instr = Instruction(token.generation_id, "click", "save", "click Save", 0.0, is_final=True)

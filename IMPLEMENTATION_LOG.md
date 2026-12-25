@@ -7,7 +7,7 @@ All substantial engineering milestones, rationale, verification commands, and ou
 ## Entry 1 — Baseline Audit & Licensing Quarantine (2026-12-23)
 
 - **What changed:** Created `PROJECT_AUDIT.md`, `THIRD_PARTY_NOTICES.md`, `IMPLEMENTATION_LOG.md`, `.gitignore`, `.env.example`, and `pyproject.toml`.
-- **Why:** Verified upstream repository has no `LICENSE` file and no `.git` directory. Quarantined upstream reference files via `.gitignore` and documented a clean-room `voxframe/` implementation plan addressing 11 real architectural/correctness/benchmarking gaps discovered during the audit.
+- **Why:** Verified upstream repository (`minowau/scogo-computer-use-agent`) has no `LICENSE` file and no `.git` directory. Quarantined upstream reference files via `.gitignore` and documented a clean-room `voxframe/` implementation plan addressing 11 real architectural/correctness/benchmarking gaps discovered during the audit.
 - **Files affected:** `PROJECT_AUDIT.md`, `THIRD_PARTY_NOTICES.md`, `IMPLEMENTATION_LOG.md`, `.gitignore`, `.env.example`, `pyproject.toml`.
 - **Tests performed:** Baseline `python demo.py` (exit 0), `python -m unittest discover -s tests -v` (84/84 passed in 26.943s), Windows DPI/UIA probe (`1366×768`, `UIAutomationClient` rc=0), env key flags (`GEMINI_API_KEY` present, `OPENAI_API_KEY` absent).
 - **Remaining limitations:** Local upstream reference files remain on disk pending user decision on deletion/permission; no existing resume file found inside workspace.
@@ -76,3 +76,16 @@ All substantial engineering milestones, rationale, verification commands, and ou
   - Persistent Windows UIA (`WindowsUIAPowerShellProvider`, 50 els): **1,015.4 ms cold → 109.8 ms / 110.7 ms warm** (~9.2× faster warm).
   - Live Gemini synthetic UI probe v3 (`results_live_probe_v3.json`, `512px` JPEG q75, `max_tokens=256`): **`4/5` hits** (Run 1 truncated mid-JSON by `max_tokens=256`), mean error **`4.35 px`** (max `12.2 px`, vs `0.2 px` baseline), `prompt_tokens=7,125` (vs `7,130` baseline), warm action-token p50 **`4.531s`**, live `httpx` TCP reuse **`requests=6, connections_created=1, connections_reused=4`**. Reverted defaults to `VOXFRAME_MAX_IMAGE_DIM=0`, `VOXFRAME_JPEG_QUALITY=0`, `VOXFRAME_MAX_TOKENS=0` (Anthropic fallback `512`).
 - **Remaining limitations:** Sub-1s live VLM latency not yet achieved; real mic (`sounddevice`/`vosk`) and physical execution (`pyautogui`) remain untested pending package/model installation; demo video and resume PDF remain pending user input.
+
+---
+
+## Entry 6 — Same-Model Sub-1.0s Native Gemini DSL & Full Submission Sync (2026-12-25)
+
+- **What changed:**
+  - **Native Gemini fast DSL (`voxframe/model.py`, `voxframe/config.py`, `voxframe/bench_cli.py`, `voxframe/demo_cli.py`, `.env.example`):** Added `DSL_SYSTEM_PROMPT`, `extract_action_dsl`, native `streamGenerateContent?alt=sse` with `x-goog-api-key` header (never URL query string), `MEDIA_RESOLUTION_LOW`, `thinkingLevel: MINIMAL` / `thinkingBudget: 0`, `768px` JPEG, and `--fast-gemini` / `--model` / `--thinking-level` CLI flags.
+  - **Credibility & bug fixes:** Restored `THIRD_PARTY_NOTICES.md` and `minowau` attribution in `LICENSE`, `PROJECT_AUDIT.md`, and `IMPLEMENTATION_LOG.md`; removed unverified `#1 of 18 (9.6/10)` line and broken pipe from `README.md`; reverted `voxframe/elements.py` from depth-1 `Children` back to focused-window `Descendants`; fixed `voxframe/executor.py` post-click receipt diff to inspect `(final_x, final_y)` instead of `(action.x, action.y)`.
+  - **Demo & docs sync:** Upgraded `demo_agent_click.py` with `--live-model` (real `RealScreenSource` → live native Gemini DSL → `SafeExecutor` → `pyautogui.click` → `click_log.json`); synced `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, and rebuilt `CHALLENGES_AND_SOLUTIONS.docx`.
+- **Measured verification (`results_live_fast_gemini.json`, `n=10`, same `gemini-3.5-flash-lite` model):**
+  - Hits **`10/10`**, warm action-token p50 **`0.968s`** (min **`0.719s`**, max **`1.593s`**, **`5/9 < 1.0s`**), `401` in / `9.6` out tokens (`−71.9%` / `−86.9%` vs OpenAI-compat JSON), `$0.000439` total, `1` TCP created / `9` reused, live cancel `0.172s`, pixel error `5.98 px` mean (max `11.7 px`).
+  - `pytest tests_voxframe -q`: **`54/54` passed**; `ruff check .`: **clean**.
+- **Pending manual deliverables:** Fresh narrated video of `python demo_agent_click.py --live-model` + `voxframe_demo.py`, and updated Resume PDF attached to `prasad.patra@scogo.in`.

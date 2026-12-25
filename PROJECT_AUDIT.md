@@ -26,8 +26,8 @@
 ## 2. Licensing & Attribution Findings (CRITICAL)
 
 - `README.md` attributes the starter repository to:
-  **Jaswant Prabhas Jupalli (IIIT Bangalore, Integrated M.Tech CSE)**
-- **License status:** **No `LICENSE` file** is present in the workspace, and no license could be verified publicly for the upstream reference via web search.
+  **Jaswant Prabhas Jupalli (IIIT Bangalore, Integrated M.Tech CSE) · `github.com/minowau`**
+- **License status:** **No `LICENSE` file** is present in the workspace, and no license could be verified publicly for `minowau/scogo-computer-use-agent` via web search.
 - **Implication:** Public visibility does **not** grant permission to copy, modify, or redistribute code. Therefore:
   1. `scogo_agent/`, `demo.py`, `benchmark.py`, and `tests/` are treated strictly as an **unlicensed upstream technical reference**.
   2. Original author attribution is preserved and documented in `THIRD_PARTY_NOTICES.md`.

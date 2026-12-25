@@ -346,13 +346,43 @@ def exp_real_screen_capture(samples: int = 25) -> dict[str, Any]:
         return {"status": "not_run", "reason": str(exc)}
 
 
-async def exp_live_model_synthetic(provider: str | None = None, runs: int = 5) -> dict[str, Any]:
+async def exp_live_model_synthetic(
+    provider: str | None = None,
+    runs: int = 5,
+    *,
+    fast_gemini: bool = False,
+    model_name: str | None = None,
+    thinking_level: str | None = None,
+) -> dict[str, Any]:
     """Benchmark a REAL vision model API on synthetic UI PNGs (zero private media)."""
     cfg = VoxFrameConfig.from_env(provider_override=provider)
     if not cfg.api_key or cfg.model_provider == "mock":
         return {"status": "not_run", "reason": "No live model API key configured."}
 
-    model = make_model(real=True, provider=provider)
+    if fast_gemini:
+        model = OpenAICompatibleVisionModel(
+            api_key=cfg.api_key,
+            model=model_name or cfg.model,
+            base_url=cfg.base_url,
+            timeout=cfg.model_timeout_s,
+            http_backend=cfg.http_transport,
+            prompt_cache=cfg.prompt_cache_mode,
+            context_delta=False,
+            max_retries=cfg.model_max_retries,
+            base_retry_delay_s=cfg.base_retry_delay_s,
+            max_retry_delay_s=cfg.max_retry_delay_s,
+            cb_threshold=cfg.cb_threshold,
+            cb_reset_timeout_s=cfg.cb_reset_timeout_s,
+            max_image_dim=768,
+            jpeg_quality=75,
+            max_tokens=64,
+            output_format="dsl",
+            gemini_native=True,
+            gemini_media_resolution=cfg.gemini_media_resolution,
+            gemini_thinking_level=thinking_level or cfg.gemini_thinking_level,
+        )
+    else:
+        model = make_model(real=True, provider=provider)
     if not isinstance(model, OpenAICompatibleVisionModel):
         return {"status": "not_run", "reason": "Resolved to mock model."}
 
@@ -625,6 +655,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-only", action="store_true", help="run ONLY the live VLM benchmark on synthetic UI PNGs")
     parser.add_argument("--live-runs", type=int, default=5, help="number of live VLM calls on synthetic UI")
     parser.add_argument("--provider", default=None, help="provider preset for --live-model")
+    parser.add_argument("--fast-gemini", action="store_true", help="use native Gemini REST + MEDIA_RESOLUTION_LOW + minimal thinking + 1-line DSL (768px JPEG)")
+    parser.add_argument("--model", default=None, help="override model name for --fast-gemini")
+    parser.add_argument("--thinking-level", default=None, help="MINIMAL | BUDGET_0 for --fast-gemini")
     parser.add_argument("--out", default=None, help="output JSON path (defaults to results_live_probe.json with --live-only, else results_voxframe.json)")
     parser.add_argument("--charts-dir", default="charts", help="directory for generated charts")
     args = parser.parse_args(argv)
@@ -654,7 +687,13 @@ def main(argv: list[str] | None = None) -> int:
         live_res: dict[str, Any] = {"status": "not_run", "reason": "pass --live-model to execute"}
         if args.live_model:
             print(f"[LIVE] Running live VLM benchmark on synthetic UI ({args.live_runs} runs)...", flush=True)
-            live_res = await exp_live_model_synthetic(provider=args.provider, runs=args.live_runs)
+            live_res = await exp_live_model_synthetic(
+                provider=args.provider,
+                runs=args.live_runs,
+                fast_gemini=args.fast_gemini,
+                model_name=args.model,
+                thinking_level=args.thinking_level,
+            )
 
         return {
             "project": "VoxFrame AI",
@@ -677,7 +716,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # Also add optional safe live-model-only mode so users can benchmark live API quickly.
     if args.live_only:
-        live_res = asyncio.run(exp_live_model_synthetic(provider=args.provider, runs=args.live_runs))
+        live_res = asyncio.run(
+            exp_live_model_synthetic(
+                provider=args.provider,
+                runs=args.live_runs,
+                fast_gemini=args.fast_gemini,
+                model_name=args.model,
+                thinking_level=args.thinking_level,
+            )
+        )
         out_path = Path(args.out)
         out_path.write_text(json.dumps({"environment": environment_metadata(), "live_model_synthetic_ui": live_res}, indent=2), encoding="utf-8")
         print(json.dumps(live_res, indent=2))
